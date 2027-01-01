@@ -13,8 +13,12 @@ import { TabManager } from './tab-manager.js';
 
 export interface ChromeRunnerOptions {
   tabManager: TabManager;
-  /** Returns current runtime settings (stabilityMs, stepTimeoutMs). */
-  getSettings: () => { stabilityMs: number; stepTimeoutMs: number };
+  /** Returns current runtime settings (stabilityMs, stepTimeoutMs, toolTimeoutMs). */
+  getSettings: () => {
+    stabilityMs: number;
+    stepTimeoutMs: number;
+    toolTimeoutMs: number;
+  };
   /** Polling interval in ms. */
   pollIntervalMs?: number;
   /** Called as soon as generation starts (e.g., user pressed Send in fill-only mode). */
@@ -23,7 +27,11 @@ export interface ChromeRunnerOptions {
 
 export class ChromeStepExecutor implements StepExecutor {
   private readonly tabManager: TabManager;
-  private readonly getSettings: () => { stabilityMs: number; stepTimeoutMs: number };
+  private readonly getSettings: () => {
+    stabilityMs: number;
+    stepTimeoutMs: number;
+    toolTimeoutMs: number;
+  };
   private readonly pollIntervalMs: number;
   private readonly onGenerating?: (stepId: string) => void;
   private readonly assistantCountBeforeByStep = new Map<string, number>();
@@ -179,7 +187,8 @@ export class ChromeStepExecutor implements StepExecutor {
           doneObservedAt = null;
         }
 
-        const { stabilityMs, stepTimeoutMs } = this.getSettings();
+        const { stabilityMs, stepTimeoutMs, toolTimeoutMs } = this.getSettings();
+        const effectiveTimeoutMs = step.tool ? toolTimeoutMs : stepTimeoutMs;
 
         if (data.isDone) {
           if (doneObservedAt === null) {
@@ -202,13 +211,13 @@ export class ChromeStepExecutor implements StepExecutor {
 
         if (
           generationStartedAt !== null &&
-          Date.now() - generationStartedAt > stepTimeoutMs
+          Date.now() - generationStartedAt > effectiveTimeoutMs
         ) {
           return {
             ok: false,
             error: {
               reason: 'timeout',
-              message: `Timed out waiting for ${model} reply after ${Math.round(stepTimeoutMs / 1000)}s.`,
+              message: `Timed out waiting for ${model}${step.tool ? `:${step.tool}` : ''} reply after ${Math.round(effectiveTimeoutMs / 1000)}s. Never regenerated automatically.`,
             },
           };
         }

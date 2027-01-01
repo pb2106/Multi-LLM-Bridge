@@ -13,6 +13,7 @@ import {
   ProjectHandoff,
   RoleAlias,
   Step,
+  ToolAvailabilityConfig,
   ValidationError,
 } from '../core/index.js';
 import { renderSanitisedMarkdown } from './sanitize.js';
@@ -36,14 +37,24 @@ const btnRun = document.getElementById('btn-run')!;
 const btnStopAll = document.getElementById('btn-stop-all')!;
 const btnNewSession = document.getElementById('btn-new-session')!;
 const btnClearInput = document.getElementById('btn-clear-input')!;
+const btnViewMode = document.getElementById('btn-view-mode')!;
 
 // Settings drawer
 const btnSettings = document.getElementById('btn-settings')!;
 const settingsDrawer = document.getElementById('settings-drawer')!;
+const setAutoModeEl = document.getElementById('set-auto-mode') as HTMLInputElement;
+const autoModeWarningEl = document.getElementById('auto-mode-warning')!;
+const setGrokFallbackEl = document.getElementById(
+  'set-grok-fallback'
+) as HTMLInputElement;
 const setMaxPromptEl = document.getElementById('set-max-prompt') as HTMLInputElement;
 const setStabilitySecEl = document.getElementById('set-stability-sec') as HTMLInputElement;
 const setTimeoutSecEl = document.getElementById('set-timeout-sec') as HTMLInputElement;
+const setToolTimeoutSecEl = document.getElementById(
+  'set-tool-timeout-sec'
+) as HTMLInputElement;
 const aliasesEditorEl = document.getElementById('aliases-editor')!;
+const toolsEditorEl = document.getElementById('tools-editor')!;
 const setPreambleEnabledEl = document.getElementById(
   'set-preamble-enabled'
 ) as HTMLInputElement;
@@ -184,11 +195,24 @@ function renderStepCard(step: Step): HTMLElement {
   header.append(meta, statusPill);
   card.appendChild(header);
 
-  // Prompt preview
-  const promptEl = document.createElement('div');
-  promptEl.className = 'step-prompt';
-  promptEl.textContent = step.resolvedPrompt ?? step.rawTemplate;
-  card.appendChild(promptEl);
+  // Compact collapsible prompt preview on completed steps so final replies stay prominent
+  const promptText = step.resolvedPrompt ?? step.rawTemplate;
+  if (step.status === 'done' && promptText.length > 90) {
+    const promptDetails = document.createElement('details');
+    promptDetails.className = 'step-prompt-details';
+    const summary = document.createElement('summary');
+    summary.textContent = `Prompt: ${promptText.slice(0, 72)}…`;
+    const body = document.createElement('div');
+    body.className = 'step-prompt';
+    body.textContent = promptText;
+    promptDetails.append(summary, body);
+    card.appendChild(promptDetails);
+  } else {
+    const promptEl = document.createElement('div');
+    promptEl.className = 'step-prompt';
+    promptEl.textContent = promptText;
+    card.appendChild(promptEl);
+  }
 
   // Pause banner & controls
   if (step.paused) {
@@ -217,6 +241,28 @@ function renderStepCard(step: Step): HTMLElement {
       void sendPanelMessage({ type: 'PANEL_OPEN_MODEL_TAB', model: step.model });
     });
     actions.appendChild(openBtn);
+
+    if (step.pauseReason === 'tool_confirm') {
+      const confirmToolBtn = document.createElement('button');
+      confirmToolBtn.type = 'button';
+      confirmToolBtn.className = 'btn btn-primary btn-sm';
+      confirmToolBtn.textContent = `Confirm "${step.tool}" Enabled`;
+      confirmToolBtn.addEventListener('click', () => {
+        void sendPanelMessage({ type: 'PANEL_CONFIRM_TOOL', stepId: step.id });
+      });
+      actions.appendChild(confirmToolBtn);
+    }
+
+    if (step.pauseReason === 'media_attach') {
+      const confirmMediaBtn = document.createElement('button');
+      confirmMediaBtn.type = 'button';
+      confirmMediaBtn.className = 'btn btn-primary btn-sm';
+      confirmMediaBtn.textContent = 'Confirm File Attached';
+      confirmMediaBtn.addEventListener('click', () => {
+        void sendPanelMessage({ type: 'PANEL_CONFIRM_MEDIA', stepId: step.id });
+      });
+      actions.appendChild(confirmMediaBtn);
+    }
 
     if (step.pauseReason === 'prompt_too_long') {
       const confirmBtn = document.createElement('button');
@@ -443,6 +489,43 @@ function renderStepCard(step: Step): HTMLElement {
     }
   }
 
+  // Media result cards (metadata only — user downloads on the site)
+  if (step.media && step.media.length > 0) {
+    const mediaWrap = document.createElement('div');
+    mediaWrap.className = 'media-cards';
+
+    for (const item of step.media) {
+      const mc = document.createElement('div');
+      mc.className = 'media-card';
+
+      const info = document.createElement('div');
+      info.className = 'media-card-info';
+
+      const kind = document.createElement('span');
+      kind.className = 'media-kind-badge';
+      kind.textContent = item.kind;
+
+      const label = document.createElement('span');
+      label.className = 'media-label';
+      label.textContent = item.label;
+
+      info.append(kind, label);
+
+      const openTabBtn = document.createElement('button');
+      openTabBtn.type = 'button';
+      openTabBtn.className = 'btn btn-secondary btn-sm';
+      openTabBtn.textContent = 'Open in tab';
+      openTabBtn.addEventListener('click', () => {
+        void sendPanelMessage({ type: 'PANEL_OPEN_MODEL_TAB', model: step.model });
+      });
+
+      mc.append(info, openTabBtn);
+      mediaWrap.appendChild(mc);
+    }
+
+    card.appendChild(mediaWrap);
+  }
+
   return card;
 }
 
@@ -454,17 +537,36 @@ function populateHandoffInputs(handoff: ProjectHandoff): void {
   hoLastReplyEl.value = handoff.lastReply;
 }
 
+function isIntermediateStep(step: Step, allSteps: Step[], latestRunId: string): boolean {
+  if (step.status !== 'done' || step.paused) return false;
+  // Earlier runs are intermediate once a newer run exists
+  if (step.runId !== latestRunId) return true;
+  // Any step depended on by another step in the same run is intermediate
+  const hasDependent = allSteps.some((other) => other.dependencies.includes(step.id));
+  return hasDependent;
+}
+
 function render(snapshot: HubSnapshot): void {
   currentSnapshot = snapshot;
 
-  modeBadgeEl.textContent =
-    snapshot.settings.sendMode === 'auto' ? 'Auto mode' : 'Fill-only mode';
+  const isAuto = snapshot.settings.sendMode === 'auto';
+  modeBadgeEl.textContent = isAuto ? 'Auto mode ⚠' : 'Fill-only mode';
+  modeBadgeEl.classList.toggle('auto-active', isAuto);
   defaultModelSelect.value = snapshot.settings.defaultModel;
 
+  const viewMode = snapshot.settings.viewMode ?? 'final_only';
+  btnViewMode.textContent = viewMode === 'final_only' ? 'Final Only' : 'All Steps';
+
   if (settingsDrawer.classList.contains('hidden')) {
+    setAutoModeEl.checked = isAuto;
+    autoModeWarningEl.classList.toggle('hidden', !isAuto);
+    setGrokFallbackEl.checked = snapshot.settings.grokFallbackToChatGPT ?? true;
     setMaxPromptEl.value = String(snapshot.settings.maxPromptLength);
     setStabilitySecEl.value = String(snapshot.settings.stabilityMs / 1000);
     setTimeoutSecEl.value = String(snapshot.settings.stepTimeoutMs / 1000);
+    setToolTimeoutSecEl.value = String(
+      (snapshot.settings.toolTimeoutMs ?? 600_000) / 1000
+    );
     setPreambleEnabledEl.checked = snapshot.settings.sessionPreambleEnabled;
     setPreambleTextEl.value = snapshot.settings.sessionPreamble;
   }
@@ -476,23 +578,57 @@ function render(snapshot: HubSnapshot): void {
   renderModelBar(snapshot);
 
   chatStreamEl.textContent = '';
-  if (snapshot.state.steps.length === 0) {
+  const steps = snapshot.state.steps;
+  if (steps.length === 0) {
     const empty = document.createElement('div');
     empty.className = 'empty-state';
     empty.innerHTML = `
-      <p>Type a flow, preset (<code>/audit</code>, <code>/brainstorm</code>, <code>/flow</code>), or normal chat below. Example:</p>
+      <p>Type a flow, preset (<code>/build</code>, <code>/change</code>, <code>/audit</code>, <code>/brainstorm</code>, <code>/flow</code>), or normal chat below. Example:</p>
       <pre>@claude audit this: {input} -&gt; a
 @chatgpt poke holes in {a} -&gt; b
 @claude compare {a} {b}</pre>
-      <p>In <strong>Fill-only mode</strong>, the bridge fills each tab and captures the reply after you press Send.</p>
+      <p>Toggle <strong>Final Only</strong> / <strong>All Steps</strong> or switch to <strong>Auto mode</strong> in Settings.</p>
     `;
     chatStreamEl.appendChild(empty);
     return;
   }
 
-  for (const step of snapshot.state.steps) {
-    chatStreamEl.appendChild(renderStepCard(step));
+  if (viewMode === 'final_only') {
+    const latestRunId = steps[steps.length - 1]!.runId;
+    const intermediate: Step[] = [];
+    const prominent: Step[] = [];
+
+    for (const step of steps) {
+      if (isIntermediateStep(step, steps, latestRunId)) {
+        intermediate.push(step);
+      } else {
+        prominent.push(step);
+      }
+    }
+
+    if (intermediate.length > 0) {
+      const details = document.createElement('details');
+      details.className = 'intermediate-summary';
+      const summary = document.createElement('summary');
+      summary.textContent = `${intermediate.length} intermediate step${intermediate.length === 1 ? '' : 's'} collapsed (click to inspect)`;
+      const list = document.createElement('div');
+      list.className = 'intermediate-list';
+      for (const s of intermediate) {
+        list.appendChild(renderStepCard(s));
+      }
+      details.append(summary, list);
+      chatStreamEl.appendChild(details);
+    }
+
+    for (const step of prominent) {
+      chatStreamEl.appendChild(renderStepCard(step));
+    }
+  } else {
+    for (const step of steps) {
+      chatStreamEl.appendChild(renderStepCard(step));
+    }
   }
+
   chatStreamEl.scrollTop = chatStreamEl.scrollHeight;
   void workflow.onSnapshot(snapshot);
 }
@@ -675,23 +811,72 @@ function renderAliasesEditor(aliases: RoleAlias[]): void {
   }
 }
 
-btnSettings.addEventListener('click', () => {
+function renderToolsEditor(availableTools: ToolAvailabilityConfig): void {
+  toolsEditorEl.textContent = '';
+  for (const model of MODEL_IDS) {
+    const row = document.createElement('div');
+    row.className = 'tool-row';
+
+    const label = document.createElement('span');
+    label.textContent = MODEL_LABELS[model];
+
+    const input = document.createElement('input');
+    input.type = 'text';
+    input.dataset.model = model;
+    input.value = (availableTools[model] ?? []).join(', ');
+    input.placeholder = 'e.g. image, video, audio, research';
+
+    row.append(label, input);
+    toolsEditorEl.appendChild(row);
+  }
+}
+
+function openSettingsDrawer(): void {
   handoffDrawer.classList.add('hidden');
   settingsDrawer.classList.toggle('hidden');
   if (!settingsDrawer.classList.contains('hidden') && currentSnapshot) {
-    setMaxPromptEl.value = String(currentSnapshot.settings.maxPromptLength);
-    setStabilitySecEl.value = String(currentSnapshot.settings.stabilityMs / 1000);
-    setTimeoutSecEl.value = String(currentSnapshot.settings.stepTimeoutMs / 1000);
-    setPreambleEnabledEl.checked = currentSnapshot.settings.sessionPreambleEnabled;
-    setPreambleTextEl.value = currentSnapshot.settings.sessionPreamble;
-    renderAliasesEditor(currentSnapshot.settings.aliases);
+    const s = currentSnapshot.settings;
+    setAutoModeEl.checked = s.sendMode === 'auto';
+    autoModeWarningEl.classList.toggle('hidden', s.sendMode !== 'auto');
+    setGrokFallbackEl.checked = s.grokFallbackToChatGPT ?? true;
+    setMaxPromptEl.value = String(s.maxPromptLength);
+    setStabilitySecEl.value = String(s.stabilityMs / 1000);
+    setTimeoutSecEl.value = String(s.stepTimeoutMs / 1000);
+    setToolTimeoutSecEl.value = String((s.toolTimeoutMs ?? 600_000) / 1000);
+    setPreambleEnabledEl.checked = s.sessionPreambleEnabled;
+    setPreambleTextEl.value = s.sessionPreamble;
+    renderAliasesEditor(s.aliases);
+    renderToolsEditor(s.availableTools);
   }
+}
+
+btnSettings.addEventListener('click', openSettingsDrawer);
+modeBadgeEl.addEventListener('click', openSettingsDrawer);
+
+setAutoModeEl.addEventListener('change', () => {
+  autoModeWarningEl.classList.toggle('hidden', !setAutoModeEl.checked);
+});
+
+btnViewMode.addEventListener('click', () => {
+  if (!currentSnapshot) return;
+  const nextMode =
+    (currentSnapshot.settings.viewMode ?? 'final_only') === 'final_only'
+      ? 'all'
+      : 'final_only';
+  void sendPanelMessage({
+    type: 'PANEL_UPDATE_SETTINGS',
+    settings: { viewMode: nextMode },
+  });
 });
 
 btnSaveSettings.addEventListener('click', async () => {
   const maxPromptLength = Math.max(100, Number(setMaxPromptEl.value) || 24000);
   const stabilityMs = Math.max(500, Math.round((Number(setStabilitySecEl.value) || 2.5) * 1000));
   const stepTimeoutMs = Math.max(15000, Math.round((Number(setTimeoutSecEl.value) || 180) * 1000));
+  const toolTimeoutMs = Math.max(
+    60000,
+    Math.round((Number(setToolTimeoutSecEl.value) || 600) * 1000)
+  );
 
   const aliases: RoleAlias[] = [];
   for (const row of Array.from(aliasesEditorEl.querySelectorAll('.alias-row'))) {
@@ -706,12 +891,32 @@ btnSaveSettings.addEventListener('click', async () => {
     }
   }
 
+  const availableTools: ToolAvailabilityConfig = {
+    claude: [],
+    chatgpt: [],
+    gemini: [],
+    grok: [],
+  };
+  for (const input of Array.from(
+    toolsEditorEl.querySelectorAll<HTMLInputElement>('input[data-model]')
+  )) {
+    const m = input.dataset.model as ModelId;
+    availableTools[m] = input.value
+      .split(',')
+      .map((t) => t.trim().toLowerCase())
+      .filter(Boolean);
+  }
+
   await sendPanelMessage({
     type: 'PANEL_UPDATE_SETTINGS',
     settings: {
+      sendMode: setAutoModeEl.checked ? 'auto' : 'fill_only',
+      grokFallbackToChatGPT: setGrokFallbackEl.checked,
       maxPromptLength,
       stabilityMs,
       stepTimeoutMs,
+      toolTimeoutMs,
+      availableTools,
       sessionPreambleEnabled: setPreambleEnabledEl.checked,
       sessionPreamble: setPreambleTextEl.value.trim(),
       ...(aliases.length > 0 ? { aliases } : {}),

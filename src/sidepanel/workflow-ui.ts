@@ -681,10 +681,29 @@ export class WorkflowController {
       this.approvalDraft = ta.value;
     });
 
+    const btnRow = document.createElement('div');
+    btnRow.className = 'pause-actions';
+
+    const copyBtn = document.createElement('button');
+    copyBtn.type = 'button';
+    copyBtn.className = 'btn btn-secondary btn-sm';
+    copyBtn.textContent = 'Copy Task';
+    copyBtn.addEventListener('click', async () => {
+      const content = ta.value.trim();
+      if (!content) return;
+      await navigator.clipboard.writeText(appendReportFooter(content));
+      copyBtn.textContent = 'Copied!';
+      setTimeout(() => {
+        copyBtn.textContent = 'Copy Task';
+      }, 1200);
+    });
+
     const approveBtn = document.createElement('button');
     approveBtn.type = 'button';
     approveBtn.className = 'btn btn-primary btn-sm';
-    approveBtn.textContent = 'Approve & Write .agent/task-NNN.md';
+    approveBtn.textContent = this.folderStatus.supported
+      ? 'Approve & Write .agent/task-NNN.md'
+      : 'Approve & Download task-NNN.md';
     approveBtn.addEventListener('click', async () => {
       const content = ta.value.trim();
       if (!content) return;
@@ -697,6 +716,7 @@ export class WorkflowController {
       }
     });
 
-    this.workflowPanelEl.append(note, ta, approveBtn);
+    btnRow.append(copyBtn, approveBtn);
+    this.workflowPanelEl.append(note, ta, btnRow);
   }
 }

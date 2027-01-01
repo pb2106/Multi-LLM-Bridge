@@ -513,6 +513,17 @@ export class FlowScheduler {
     }
     if (!fillRes.ok) {
       this.releaseModel(step);
+      if (step.model === 'grok' && this.settings.grokFallbackToChatGPT) {
+        step.model = 'chatgpt';
+        step.status = 'waiting';
+        step.paused = false;
+        step.pauseReason = undefined;
+        step.error = undefined;
+        step.updatedAt = this.now();
+        this.emit();
+        this.tick();
+        return;
+      }
       this.pauseStepWithError(step, fillRes.error.reason, fillRes.error.message);
       this.tick();
       return;

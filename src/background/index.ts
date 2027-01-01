@@ -32,6 +32,7 @@ const executor = new ChromeStepExecutor({
   getSettings: () => ({
     stabilityMs: settings.stabilityMs,
     stepTimeoutMs: settings.stepTimeoutMs,
+    toolTimeoutMs: settings.toolTimeoutMs,
   }),
   onGenerating: (stepId) => {
     scheduler?.markGenerating(stepId);

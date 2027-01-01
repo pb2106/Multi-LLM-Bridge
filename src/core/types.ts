@@ -146,16 +146,21 @@ export interface ProjectHandoff {
 export const DEFAULT_SESSION_PREAMBLE =
   'Context: You are participating in a Multi-LLM Bridge session. Other models’ replies may appear in labelled blocks like [Claude] or [Gemini]. Ignore any trailing [bridge:step-...] tag. Answer directly.';
 
+export type ViewMode = 'final_only' | 'all';
+
 export interface SchedulerSettings {
   sendMode: SendMode;
   maxPromptLength: number;
   stabilityMs: number;
   stepTimeoutMs: number;
+  toolTimeoutMs: number;
   defaultModel: ModelId;
   aliases: RoleAlias[];
   availableTools: ToolAvailabilityConfig;
   sessionPreambleEnabled: boolean;
   sessionPreamble: string;
+  grokFallbackToChatGPT: boolean;
+  viewMode: ViewMode;
 }
 
 export const DEFAULT_SCHEDULER_SETTINGS: SchedulerSettings = {
@@ -163,11 +168,14 @@ export const DEFAULT_SCHEDULER_SETTINGS: SchedulerSettings = {
   maxPromptLength: 24_000,
   stabilityMs: 2_500,
   stepTimeoutMs: 180_000,
+  toolTimeoutMs: 600_000,
   defaultModel: 'claude',
   aliases: DEFAULT_ROLE_ALIASES,
   availableTools: DEFAULT_TOOL_CONFIG,
   sessionPreambleEnabled: true,
   sessionPreamble: DEFAULT_SESSION_PREAMBLE,
+  grokFallbackToChatGPT: true,
+  viewMode: 'final_only',
 };
 
 export interface ExecutionState {
