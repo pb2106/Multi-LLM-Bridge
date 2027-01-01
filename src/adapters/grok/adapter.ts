@@ -7,6 +7,7 @@ import {
 } from '../base.js';
 import {
   classifyErrorText,
+  diagnoseVisibility,
   fillTextarea,
   isVisible,
   queryAllFirst,
@@ -47,7 +48,8 @@ export class GrokAdapter implements SiteAdapter {
     }
 
     const input = queryFirstVisible<HTMLTextAreaElement>(GROK_SELECTORS.inputBox);
-    if (!input || !isVisible(input)) {
+    const reason = diagnoseVisibility(input);
+    if (!input || reason) {
       if (/\/sign-in|\/login|accounts\.x\.ai/i.test(window.location.href)) {
         return {
           ok: false,
@@ -61,7 +63,7 @@ export class GrokAdapter implements SiteAdapter {
         ok: false,
         error: {
           reason: 'missing_selector',
-          message: `Could not find visible Grok prompt textarea on ${window.location.pathname}. Open grok.com or update src/adapters/grok/selectors.ts.`,
+          message: `Could not find visible Grok prompt textarea on ${window.location.pathname} (${reason ?? 'unknown'}). Open grok.com or update src/adapters/grok/selectors.ts.`,
         },
       };
     }

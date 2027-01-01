@@ -49,25 +49,41 @@ export function queryFirstVisible<T extends Element = HTMLElement>(
   return fallback;
 }
 
-export function isVisible(el: Element | null): boolean {
-  if (!el) return false;
-  if (el instanceof HTMLElement) {
-    if (el.hidden) return false;
-    if (el.closest('[hidden], [inert], [aria-hidden="true"]')) return false;
-    const style = window.getComputedStyle(el);
-    if (style.display === 'none' || style.visibility === 'hidden') {
-      return false;
-    }
-    if (el.offsetParent === null && style.position !== 'fixed') {
-      return false;
-    }
-    if (document.visibilityState === 'hidden') {
-      return true;
-    }
-    const rect = el.getBoundingClientRect();
-    return rect.width > 0 && rect.height > 0;
+export function diagnoseVisibility(el: Element | null): string | null {
+  if (!el) return 'element not found in DOM';
+  if (!(el instanceof HTMLElement)) return null;
+  if (el.hidden) return 'element has [hidden]';
+  const hiddenAncestor = el.closest('[hidden], [inert]');
+  if (hiddenAncestor) {
+    return `ancestor has [hidden] or [inert] (${hiddenAncestor.tagName.toLowerCase()})`;
   }
-  return true;
+
+  // Walk ancestors for display:none / visibility:hidden (works reliably even in background tabs)
+  let cur: HTMLElement | null = el;
+  while (cur && cur !== document.documentElement) {
+    const style = window.getComputedStyle(cur);
+    if (style.display === 'none') {
+      return `display:none on ${cur.tagName.toLowerCase()}`;
+    }
+    if (style.visibility === 'hidden') {
+      return `visibility:hidden on ${cur.tagName.toLowerCase()}`;
+    }
+    cur = cur.parentElement;
+  }
+
+  if (document.visibilityState === 'hidden') {
+    return null;
+  }
+
+  const rect = el.getBoundingClientRect();
+  if (rect.width <= 0 || rect.height <= 0) {
+    return `zero-size rect (${Math.round(rect.width)}x${Math.round(rect.height)})`;
+  }
+  return null;
+}
+
+export function isVisible(el: Element | null): boolean {
+  return diagnoseVisibility(el) === null;
 }
 
 /**
