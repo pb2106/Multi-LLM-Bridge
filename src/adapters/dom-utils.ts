@@ -65,7 +65,7 @@ export function diagnoseVisibility(el: Element | null): string | null {
     if (style.display === 'none') {
       return `display:none on ${cur.tagName.toLowerCase()}`;
     }
-    if (style.visibility === 'hidden') {
+    if (style.visibility === 'hidden' && !(cur === el && el.tagName === 'TEXTAREA')) {
       return `visibility:hidden on ${cur.tagName.toLowerCase()}`;
     }
     cur = cur.parentElement;
