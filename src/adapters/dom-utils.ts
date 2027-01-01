@@ -94,6 +94,28 @@ export function fillContentEditable(el: HTMLElement, text: string): boolean {
   return (el.textContent ?? '').trim().length > 0;
 }
 
+/**
+ * Fills a React/framework-controlled <textarea> using the native value setter
+ * so synthetic onChange/input handlers update and enable the Send button.
+ */
+export function fillTextarea(el: HTMLTextAreaElement, text: string): boolean {
+  el.focus();
+  const nativeSetter = Object.getOwnPropertyDescriptor(
+    HTMLTextAreaElement.prototype,
+    'value'
+  )?.set;
+
+  if (nativeSetter) {
+    nativeSetter.call(el, text);
+  } else {
+    el.value = text;
+  }
+
+  el.dispatchEvent(new Event('input', { bubbles: true }));
+  el.dispatchEvent(new Event('change', { bubbles: true }));
+  return el.value.trim().length > 0;
+}
+
 const RATE_LIMIT_PATTERNS = [
   /usage limit/i,
   /message limit/i,

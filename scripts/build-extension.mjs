@@ -46,6 +46,8 @@ async function buildExtension() {
   const contentEntries = [
     { name: 'content-claude', entry: resolve(root, 'src/content/claude.ts') },
     { name: 'content-chatgpt', entry: resolve(root, 'src/content/chatgpt.ts') },
+    { name: 'content-gemini', entry: resolve(root, 'src/content/gemini.ts') },
+    { name: 'content-grok', entry: resolve(root, 'src/content/grok.ts') },
   ];
 
   for (const item of contentEntries) {

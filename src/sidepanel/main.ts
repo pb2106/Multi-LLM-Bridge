@@ -7,6 +7,7 @@ import {
   MODEL_IDS,
   MODEL_LABELS,
   ModelId,
+  RoleAlias,
   Step,
   ValidationError,
 } from '../core/types.js';
@@ -33,6 +34,7 @@ const settingsDrawer = document.getElementById('settings-drawer')!;
 const setMaxPromptEl = document.getElementById('set-max-prompt') as HTMLInputElement;
 const setStabilitySecEl = document.getElementById('set-stability-sec') as HTMLInputElement;
 const setTimeoutSecEl = document.getElementById('set-timeout-sec') as HTMLInputElement;
+const aliasesEditorEl = document.getElementById('aliases-editor')!;
 const btnSaveSettings = document.getElementById('btn-save-settings')!;
 
 let currentSnapshot: HubSnapshot | null = null;
@@ -370,12 +372,46 @@ btnStopAll.addEventListener('click', () => {
   void sendPanelMessage({ type: 'PANEL_STOP_ALL' });
 });
 
+function renderAliasesEditor(aliases: RoleAlias[]): void {
+  aliasesEditorEl.textContent = '';
+  for (const item of aliases) {
+    const row = document.createElement('div');
+    row.className = 'alias-row';
+
+    const aliasInput = document.createElement('input');
+    aliasInput.type = 'text';
+    aliasInput.value = item.alias;
+    aliasInput.placeholder = 'alias';
+    aliasInput.dataset.field = 'alias';
+
+    const modelSelect = document.createElement('select');
+    modelSelect.dataset.field = 'model';
+    for (const m of MODEL_IDS) {
+      const opt = document.createElement('option');
+      opt.value = m;
+      opt.textContent = MODEL_LABELS[m];
+      if (m === item.model) opt.selected = true;
+      modelSelect.appendChild(opt);
+    }
+
+    const jobInput = document.createElement('input');
+    jobInput.type = 'text';
+    jobInput.value = item.job;
+    jobInput.placeholder = 'job description';
+    jobInput.dataset.field = 'job';
+
+    row.append(aliasInput, modelSelect, jobInput);
+    aliasesEditorEl.appendChild(row);
+  }
+}
+
 btnSettings.addEventListener('click', () => {
   settingsDrawer.classList.toggle('hidden');
   if (!settingsDrawer.classList.contains('hidden') && currentSnapshot) {
     setMaxPromptEl.value = String(currentSnapshot.settings.maxPromptLength);
     setStabilitySecEl.value = String(currentSnapshot.settings.stabilityMs / 1000);
     setTimeoutSecEl.value = String(currentSnapshot.settings.stepTimeoutMs / 1000);
+    renderAliasesEditor(currentSnapshot.settings.aliases);
   }
 });
 
@@ -384,9 +420,27 @@ btnSaveSettings.addEventListener('click', async () => {
   const stabilityMs = Math.max(500, Math.round((Number(setStabilitySecEl.value) || 2.5) * 1000));
   const stepTimeoutMs = Math.max(15000, Math.round((Number(setTimeoutSecEl.value) || 180) * 1000));
 
+  const aliases: RoleAlias[] = [];
+  for (const row of Array.from(aliasesEditorEl.querySelectorAll('.alias-row'))) {
+    const alias = (row.querySelector<HTMLInputElement>('[data-field="alias"]')?.value ?? '')
+      .trim()
+      .replace(/^@+/, '');
+    const model = (row.querySelector<HTMLSelectElement>('[data-field="model"]')?.value ??
+      'claude') as ModelId;
+    const job = (row.querySelector<HTMLInputElement>('[data-field="job"]')?.value ?? '').trim();
+    if (alias) {
+      aliases.push({ alias, model, job });
+    }
+  }
+
   await sendPanelMessage({
     type: 'PANEL_UPDATE_SETTINGS',
-    settings: { maxPromptLength, stabilityMs, stepTimeoutMs },
+    settings: {
+      maxPromptLength,
+      stabilityMs,
+      stepTimeoutMs,
+      ...(aliases.length > 0 ? { aliases } : {}),
+    },
   });
   settingsDrawer.classList.add('hidden');
 });
