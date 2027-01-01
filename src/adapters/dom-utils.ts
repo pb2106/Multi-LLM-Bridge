@@ -63,16 +63,33 @@ export function fillContentEditable(el: HTMLElement, text: string): boolean {
     selection.addRange(range);
   }
 
-  // Try execCommand('insertText') first — ProseMirror & TipTap handle this natively
+  // Try execCommand('insertText') first — ProseMirror & TipTap handle this when tab is focused
   let inserted = false;
+  const snippet = text.slice(0, Math.min(20, text.length));
   try {
     inserted = document.execCommand('insertText', false, text);
   } catch {
     inserted = false;
   }
 
-  // Fallback: replace paragraphs directly and dispatch InputEvent
-  if (!inserted || !(el.textContent ?? '').includes(text.slice(0, Math.min(20, text.length)))) {
+  // Second attempt: synthetic paste event (updates ProseMirror & Quill state even in background tabs)
+  if (!inserted || !(el.textContent ?? '').includes(snippet)) {
+    try {
+      const dt = new DataTransfer();
+      dt.setData('text/plain', text);
+      const pasteEvent = new ClipboardEvent('paste', {
+        bubbles: true,
+        cancelable: true,
+        clipboardData: dt,
+      });
+      el.dispatchEvent(pasteEvent);
+    } catch {
+      // Ignore if ClipboardEvent constructor is restricted
+    }
+  }
+
+  // Final fallback: replace paragraphs directly and dispatch beforeinput + input events
+  if (!(el.textContent ?? '').includes(snippet)) {
     el.textContent = '';
     const lines = text.split('\n');
     for (const line of lines) {
