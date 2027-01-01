@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="./public/icons/icon-128.png" alt="Multi-LLM Bridge icon" width="72" height="72" />
+</p>
+
 # Multi-LLM Bridge
 
 A personal Chrome Extension (Manifest V3, TypeScript, Vite) with a single Side Panel to orchestrate **Claude**, **ChatGPT**, **Gemini**, and **Grok** together through the web chats you are already logged into.
