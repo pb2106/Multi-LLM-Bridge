@@ -155,22 +155,27 @@ function renderStepCard(step: Step): HTMLElement {
     banner.className = 'pause-banner';
 
     const msg = document.createElement('div');
-    msg.textContent = describePauseReason(step);
+    const timeStr = new Date(step.updatedAt).toLocaleTimeString();
+    msg.textContent =
+      step.pauseReason === 'fill_only_confirm'
+        ? describePauseReason(step)
+        : `${describePauseReason(step)} (${timeStr})`;
     banner.appendChild(msg);
 
     const actions = document.createElement('div');
     actions.className = 'pause-actions';
 
-    if (step.pauseReason === 'fill_only_confirm') {
-      const openBtn = document.createElement('button');
-      openBtn.type = 'button';
-      openBtn.className = 'btn btn-primary btn-sm';
-      openBtn.textContent = `Open ${MODEL_LABELS[step.model]} tab`;
-      openBtn.addEventListener('click', () => {
-        void sendPanelMessage({ type: 'PANEL_OPEN_MODEL_TAB', model: step.model });
-      });
-      actions.appendChild(openBtn);
-    }
+    const openBtn = document.createElement('button');
+    openBtn.type = 'button';
+    openBtn.className =
+      step.pauseReason === 'fill_only_confirm'
+        ? 'btn btn-primary btn-sm'
+        : 'btn btn-secondary btn-sm';
+    openBtn.textContent = `Open ${MODEL_LABELS[step.model]} tab`;
+    openBtn.addEventListener('click', () => {
+      void sendPanelMessage({ type: 'PANEL_OPEN_MODEL_TAB', model: step.model });
+    });
+    actions.appendChild(openBtn);
 
     if (step.pauseReason === 'prompt_too_long') {
       const confirmBtn = document.createElement('button');
@@ -189,16 +194,31 @@ function renderStepCard(step: Step): HTMLElement {
       checkBtn.className = 'btn btn-secondary btn-sm';
       checkBtn.textContent = 'Check Tab';
       checkBtn.title = 'Check if reply is already in the tab without resending';
-      checkBtn.addEventListener('click', () => {
-        void sendPanelMessage({ type: 'PANEL_CHECK_TAB_STEP', stepId: step.id });
+      checkBtn.addEventListener('click', async () => {
+        checkBtn.textContent = 'Checking...';
+        checkBtn.disabled = true;
+        const res = await sendPanelMessage<{ ok: boolean; recovered?: boolean }>({
+          type: 'PANEL_CHECK_TAB_STEP',
+          stepId: step.id,
+        });
+        if (!res?.recovered) {
+          checkBtn.textContent = 'Not found in tab';
+          setTimeout(() => {
+            checkBtn.textContent = 'Check Tab';
+            checkBtn.disabled = false;
+          }, 1500);
+        }
       });
       actions.appendChild(checkBtn);
 
       const retryBtn = document.createElement('button');
       retryBtn.type = 'button';
-      retryBtn.className = 'btn btn-secondary btn-sm';
+      retryBtn.className = 'btn btn-primary btn-sm';
       retryBtn.textContent = 'Retry';
+      retryBtn.title = 'Re-fill this prompt into the open tab';
       retryBtn.addEventListener('click', () => {
+        retryBtn.textContent = 'Retrying...';
+        retryBtn.disabled = true;
         void sendPanelMessage({ type: 'PANEL_RETRY_STEP', stepId: step.id });
       });
       actions.appendChild(retryBtn);
