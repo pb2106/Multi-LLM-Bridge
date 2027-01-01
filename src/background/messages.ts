@@ -1,4 +1,8 @@
 import {
+  SelectorSlot,
+  SiteSelectorOverrides,
+} from '../adapters/selector-overrides.js';
+import {
   AdapterErrorResult,
   ExecutionState,
   MediaItem,
@@ -18,7 +22,9 @@ export type ContentRequest =
       promptTag: string;
       assistantCountBefore: number;
     }
-  | { type: 'CONTENT_CHECK_ALREADY_SENT'; promptTag: string };
+  | { type: 'CONTENT_CHECK_ALREADY_SENT'; promptTag: string }
+  | { type: 'CONTENT_AUTO_DETECT_SELECTORS' }
+  | { type: 'CONTENT_START_PICKER'; promptLabel: string };
 
 export interface ContentPollResponse {
   hasStarted: boolean;
@@ -75,7 +81,16 @@ export type PanelRequest =
   | { type: 'PANEL_CONFIRM_OVER_LIMIT'; stepId: string }
   | { type: 'PANEL_CONFIRM_TOOL'; stepId: string }
   | { type: 'PANEL_CONFIRM_MEDIA'; stepId: string }
-  | { type: 'PANEL_EDIT_AND_RERUN'; stepId: string; newReply: string };
+  | { type: 'PANEL_EDIT_AND_RERUN'; stepId: string; newReply: string }
+  | { type: 'PANEL_AUTO_DETECT_SELECTORS'; model: ModelId }
+  | { type: 'PANEL_PICK_SELECTOR'; model: ModelId; slot: SelectorSlot }
+  | { type: 'PANEL_GET_SELECTOR_OVERRIDES' }
+  | {
+      type: 'PANEL_SAVE_SELECTOR_OVERRIDES';
+      model: ModelId;
+      overrides: SiteSelectorOverrides;
+    }
+  | { type: 'PANEL_RESET_SELECTOR_OVERRIDES'; model: ModelId };
 
 // ---- Messages: Background -> Side Panel ----
 

@@ -1,10 +1,16 @@
 import {
+  AllSelectorOverrides,
+  SELECTOR_OVERRIDES_STORAGE_KEY,
+  SELECTOR_SLOT_LABELS,
+} from '../adapters/selector-overrides.js';
+import {
   buildStepsFromLines,
   createEmptyHandoff,
   DEFAULT_SCHEDULER_SETTINGS,
   ExecutionState,
   FlowScheduler,
   formatHandoffBrief,
+  MODEL_LABELS,
   parseFlow,
   ProjectHandoff,
   SchedulerSettings,
@@ -395,6 +401,81 @@ async function handlePanelMessage(message: PanelRequest): Promise<unknown> {
       const active = scheduler ?? attachScheduler(currentState);
       active.editAndRerunFrom(message.stepId, message.newReply);
       return { ok: true };
+    }
+
+    case 'PANEL_GET_SELECTOR_OVERRIDES': {
+      const res = await chrome.storage.local.get(SELECTOR_OVERRIDES_STORAGE_KEY);
+      const overrides =
+        (res[SELECTOR_OVERRIDES_STORAGE_KEY] as AllSelectorOverrides | undefined) ?? {};
+      return { ok: true, overrides };
+    }
+
+    case 'PANEL_SAVE_SELECTOR_OVERRIDES': {
+      const res = await chrome.storage.local.get(SELECTOR_OVERRIDES_STORAGE_KEY);
+      const all =
+        (res[SELECTOR_OVERRIDES_STORAGE_KEY] as AllSelectorOverrides | undefined) ?? {};
+      const cleaned: Record<string, string> = {};
+      for (const [k, v] of Object.entries(message.overrides)) {
+        if (typeof v === 'string' && v.trim()) {
+          cleaned[k] = v.trim();
+        }
+      }
+      if (Object.keys(cleaned).length > 0) {
+        all[message.model] = cleaned;
+      } else {
+        delete all[message.model];
+      }
+      await chrome.storage.local.set({ [SELECTOR_OVERRIDES_STORAGE_KEY]: all });
+      return { ok: true, overrides: all };
+    }
+
+    case 'PANEL_RESET_SELECTOR_OVERRIDES': {
+      const res = await chrome.storage.local.get(SELECTOR_OVERRIDES_STORAGE_KEY);
+      const all =
+        (res[SELECTOR_OVERRIDES_STORAGE_KEY] as AllSelectorOverrides | undefined) ?? {};
+      delete all[message.model];
+      await chrome.storage.local.set({ [SELECTOR_OVERRIDES_STORAGE_KEY]: all });
+      return { ok: true, overrides: all };
+    }
+
+    case 'PANEL_AUTO_DETECT_SELECTORS': {
+      await tabManager.openOrFocusTab(message.model);
+      await new Promise((r) => setTimeout(r, 350));
+      const res = await tabManager.sendToModelTab<{
+        detected: Record<string, string>;
+        notes: Record<string, string>;
+      }>(message.model, { type: 'CONTENT_AUTO_DETECT_SELECTORS' });
+      if (!res.ok) {
+        return { ok: false, error: res.error };
+      }
+      return { ok: true, detected: res.data.detected, notes: res.data.notes };
+    }
+
+    case 'PANEL_PICK_SELECTOR': {
+      await tabManager.openOrFocusTab(message.model);
+      await new Promise((r) => setTimeout(r, 350));
+      const promptLabel = `${MODEL_LABELS[message.model]} ${SELECTOR_SLOT_LABELS[message.slot]}`;
+      const res = await tabManager.sendToModelTab<{
+        ok: boolean;
+        selector?: string;
+        cancelled?: boolean;
+      }>(message.model, { type: 'CONTENT_START_PICKER', promptLabel });
+      if (!res.ok) {
+        return { ok: false, error: res.error };
+      }
+      if (!res.data.ok || !res.data.selector) {
+        return { ok: false, cancelled: true };
+      }
+      // Save immediately as runtime override for that slot
+      const stored = await chrome.storage.local.get(SELECTOR_OVERRIDES_STORAGE_KEY);
+      const all =
+        (stored[SELECTOR_OVERRIDES_STORAGE_KEY] as AllSelectorOverrides | undefined) ?? {};
+      all[message.model] = {
+        ...(all[message.model] ?? {}),
+        [message.slot]: res.data.selector,
+      };
+      await chrome.storage.local.set({ [SELECTOR_OVERRIDES_STORAGE_KEY]: all });
+      return { ok: true, selector: res.data.selector, overrides: all };
     }
   }
 }

@@ -227,7 +227,24 @@
           <textarea id="set-preamble-text" class="preamble-textarea" rows="2"></textarea>
         </div>
 
+        <div class="section-header">
+          <span class="section-label">Site Selectors (Runtime Overrides)</span>
+          <div class="section-actions">
+            <select id="sel-model" class="sel-model-select" aria-label="Site model">
+              <option value="claude">Claude</option>
+              <option value="chatgpt" selected>ChatGPT</option>
+              <option value="gemini">Gemini</option>
+              <option value="grok">Grok</option>
+            </select>
+            <button id="btn-auto-detect-sel" class="btn btn-secondary btn-sm" type="button" title="Scan tab and highlight detected elements">Auto-Detect</button>
+            <button id="btn-reset-sel" class="btn btn-ghost btn-sm" type="button" title="Clear overrides for this site">Reset</button>
+          </div>
+        </div>
+        <div id="selectors-editor" class="selectors-editor"></div>
+        <div id="sel-status" class="sel-status hidden"></div>
+
         <div class="drawer-footer">
+          <button id="btn-save-sel" class="btn btn-secondary btn-sm" type="button">Save Selectors</button>
           <button id="btn-save-settings" class="btn btn-primary btn-sm" type="button">Save Changes</button>
         </div>
       </section>

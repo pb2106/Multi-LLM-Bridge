@@ -7,11 +7,20 @@ import {
 } from '../base.js';
 import {
   classifyErrorText,
+  fillContentEditable,
   fillTextarea,
   isVisible,
   queryAllFirst,
   queryFirst,
+  queryFirstVisible,
 } from '../dom-utils.js';
+import {
+  findComposerInputHeuristic,
+  findSendButtonHeuristic,
+  findStopButtonHeuristic,
+  findTurnByPromptTagHeuristic,
+} from '../heuristics.js';
+import { withOverride } from '../selector-overrides.js';
 import { GROK_SELECTORS } from './selectors.js';
 
 function extractReplyFromContainer(container: Element): ReadReplyResult {
@@ -39,13 +48,21 @@ function extractReplyFromContainer(container: Element): ReadReplyResult {
 export class GrokAdapter implements SiteAdapter {
   public readonly model = 'grok' as const;
 
+  private findInput(): HTMLElement | null {
+    return (
+      queryFirstVisible<HTMLElement>(
+        withOverride(this.model, 'inputBox', GROK_SELECTORS.inputBox)
+      ) ?? findComposerInputHeuristic()
+    );
+  }
+
   public healthCheck(): AdapterHealthResult {
     const error = this.detectError();
     if (error && (error.reason === 'login_required' || error.reason === 'captcha')) {
       return { ok: false, error };
     }
 
-    const input = queryFirst<HTMLTextAreaElement>(GROK_SELECTORS.inputBox);
+    const input = this.findInput();
     if (!input) {
       if (/\/sign-in|\/login|accounts\.x\.ai/i.test(window.location.href)) {
         return {
@@ -60,7 +77,7 @@ export class GrokAdapter implements SiteAdapter {
         ok: false,
         error: {
           reason: 'missing_selector',
-          message: `Could not find Grok prompt textarea on ${window.location.pathname}. Open grok.com or update src/adapters/grok/selectors.ts.`,
+          message: `Could not find Grok prompt input on ${window.location.pathname}. Use Auto-Detect / Pick Input or update src/adapters/grok/selectors.ts.`,
         },
       };
     }
@@ -76,24 +93,27 @@ export class GrokAdapter implements SiteAdapter {
       return { ok: false, error: health.error };
     }
 
-    const input = queryFirst<HTMLTextAreaElement>(GROK_SELECTORS.inputBox);
+    const input = this.findInput();
     if (!input) {
       return {
         ok: false,
         error: {
           reason: 'missing_selector',
-          message: 'Grok textarea disappeared before filling.',
+          message: 'Grok input disappeared before filling.',
         },
       };
     }
 
-    const ok = fillTextarea(input, text);
+    const ok =
+      input instanceof HTMLTextAreaElement
+        ? fillTextarea(input, text)
+        : fillContentEditable(input, text);
     if (!ok) {
       return {
         ok: false,
         error: {
           reason: 'missing_selector',
-          message: 'Failed to insert text into Grok textarea.',
+          message: 'Failed to insert text into Grok composer.',
         },
       };
     }
@@ -104,10 +124,16 @@ export class GrokAdapter implements SiteAdapter {
   public async send(): Promise<
     { ok: true } | { ok: false; error: AdapterErrorResult }
   > {
-    let btn = queryFirst<HTMLButtonElement>(GROK_SELECTORS.sendButton);
+    let btn =
+      queryFirst<HTMLButtonElement>(
+        withOverride(this.model, 'sendButton', GROK_SELECTORS.sendButton)
+      ) ?? findSendButtonHeuristic(this.findInput());
     if (!btn) {
       await new Promise((r) => setTimeout(r, 150));
-      btn = queryFirst<HTMLButtonElement>(GROK_SELECTORS.sendButton);
+      btn =
+        queryFirst<HTMLButtonElement>(
+          withOverride(this.model, 'sendButton', GROK_SELECTORS.sendButton)
+        ) ?? findSendButtonHeuristic(this.findInput());
     }
 
     if (!btn) {
@@ -115,7 +141,7 @@ export class GrokAdapter implements SiteAdapter {
         ok: false,
         error: {
           reason: 'missing_selector',
-          message: 'Could not find Grok Send button ([data-testid="chat-submit"]).',
+          message: 'Could not find Grok Send button.',
         },
       };
     }
@@ -139,16 +165,23 @@ export class GrokAdapter implements SiteAdapter {
   }
 
   public isDone(): boolean {
-    const stopBtn = queryFirst<HTMLElement>(GROK_SELECTORS.stopButton);
+    const stopBtn =
+      queryFirst<HTMLElement>(
+        withOverride(this.model, 'stopButton', GROK_SELECTORS.stopButton)
+      ) ?? findStopButtonHeuristic(this.findInput());
     return !stopBtn || !isVisible(stopBtn);
   }
 
   public getAssistantMessageCount(): number {
-    return queryAllFirst<HTMLElement>(GROK_SELECTORS.assistantMessage).length;
+    return queryAllFirst<HTMLElement>(
+      withOverride(this.model, 'assistantMessage', GROK_SELECTORS.assistantMessage)
+    ).length;
   }
 
   public readReply(): ReadReplyResult | null {
-    const messages = queryAllFirst<HTMLElement>(GROK_SELECTORS.assistantMessage);
+    const messages = queryAllFirst<HTMLElement>(
+      withOverride(this.model, 'assistantMessage', GROK_SELECTORS.assistantMessage)
+    );
     const last = messages[messages.length - 1];
     if (!last) return null;
     return extractReplyFromContainer(last);
@@ -185,7 +218,9 @@ export class GrokAdapter implements SiteAdapter {
       return { found: false, hasReplyAfter: false };
     }
 
-    const userMessages = queryAllFirst<HTMLElement>(GROK_SELECTORS.userMessage);
+    const userMessages = queryAllFirst<HTMLElement>(
+      withOverride(this.model, 'userMessage', GROK_SELECTORS.userMessage)
+    );
     let matchedUserEl: HTMLElement | null = null;
     for (let i = userMessages.length - 1; i >= 0; i--) {
       const el = userMessages[i]!;
@@ -195,27 +230,36 @@ export class GrokAdapter implements SiteAdapter {
       }
     }
 
-    if (!matchedUserEl) {
-      return { found: false, hasReplyAfter: false };
+    if (matchedUserEl) {
+      const assistantMessages = queryAllFirst<HTMLElement>(
+        withOverride(this.model, 'assistantMessage', GROK_SELECTORS.assistantMessage)
+      );
+      const afterMessages = assistantMessages.filter((el) => {
+        const pos = matchedUserEl!.compareDocumentPosition(el);
+        return Boolean(pos & Node.DOCUMENT_POSITION_FOLLOWING);
+      });
+
+      const latestAfter = afterMessages[afterMessages.length - 1];
+      if (latestAfter) {
+        return {
+          found: true,
+          hasReplyAfter: true,
+          reply: extractReplyFromContainer(latestAfter),
+        };
+      }
     }
 
-    const assistantMessages = queryAllFirst<HTMLElement>(
-      GROK_SELECTORS.assistantMessage
-    );
-    const afterMessages = assistantMessages.filter((el) => {
-      const pos = matchedUserEl!.compareDocumentPosition(el);
-      return Boolean(pos & Node.DOCUMENT_POSITION_FOLLOWING);
-    });
-
-    const latestAfter = afterMessages[afterMessages.length - 1];
-    if (!latestAfter) {
-      return { found: true, hasReplyAfter: false };
+    const heuristic = findTurnByPromptTagHeuristic(promptTag);
+    if (heuristic.userTurn) {
+      return {
+        found: true,
+        hasReplyAfter: Boolean(heuristic.assistantTurn),
+        reply: heuristic.assistantTurn
+          ? { text: heuristic.text, media: heuristic.media }
+          : undefined,
+      };
     }
 
-    return {
-      found: true,
-      hasReplyAfter: true,
-      reply: extractReplyFromContainer(latestAfter),
-    };
+    return { found: false, hasReplyAfter: false };
   }
 }

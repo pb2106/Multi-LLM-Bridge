@@ -1,15 +1,19 @@
 import { SiteAdapter } from '../adapters/base.js';
+import { initSelectorOverridesListener } from '../adapters/selector-overrides.js';
 import {
   ContentCheckSentResponse,
   ContentPollResponse,
   ContentRequest,
 } from '../background/messages.js';
+import { autoDetectSiteSelectors, startElementPicker } from './picker.js';
 
 /**
  * Registers a chrome.runtime.onMessage listener for a site-specific adapter.
  * Keeps content scripts thin and strictly scoped to the host page DOM.
  */
 export function registerContentBridge(adapter: SiteAdapter): void {
+  initSelectorOverridesListener();
+
   chrome.runtime.onMessage.addListener(
     (message: ContentRequest, _sender, sendResponse) => {
       if (!message || typeof message !== 'object' || !('type' in message)) {
@@ -98,6 +102,18 @@ export function registerContentBridge(adapter: SiteAdapter): void {
           };
           sendResponse(response);
           return false;
+        }
+
+        case 'CONTENT_AUTO_DETECT_SELECTORS': {
+          sendResponse(autoDetectSiteSelectors());
+          return false;
+        }
+
+        case 'CONTENT_START_PICKER': {
+          startElementPicker(message.promptLabel)
+            .then((res) => sendResponse(res))
+            .catch(() => sendResponse({ ok: false, cancelled: true }));
+          return true;
         }
 
         default:

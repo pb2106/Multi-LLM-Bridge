@@ -8,10 +8,19 @@ import {
 import {
   classifyErrorText,
   fillContentEditable,
+  fillTextarea,
   isVisible,
   queryAllFirst,
   queryFirst,
+  queryFirstVisible,
 } from '../dom-utils.js';
+import {
+  findComposerInputHeuristic,
+  findSendButtonHeuristic,
+  findStopButtonHeuristic,
+  findTurnByPromptTagHeuristic,
+} from '../heuristics.js';
+import { withOverride } from '../selector-overrides.js';
 import { CLAUDE_SELECTORS } from './selectors.js';
 
 function extractReplyFromContainer(container: Element): ReadReplyResult {
@@ -52,15 +61,22 @@ function extractReplyFromContainer(container: Element): ReadReplyResult {
 export class ClaudeAdapter implements SiteAdapter {
   public readonly model = 'claude' as const;
 
+  private findInput(): HTMLElement | null {
+    return (
+      queryFirstVisible<HTMLElement>(
+        withOverride(this.model, 'inputBox', CLAUDE_SELECTORS.inputBox)
+      ) ?? findComposerInputHeuristic()
+    );
+  }
+
   public healthCheck(): AdapterHealthResult {
     const error = this.detectError();
     if (error && (error.reason === 'login_required' || error.reason === 'captcha')) {
       return { ok: false, error };
     }
 
-    const input = queryFirst<HTMLElement>(CLAUDE_SELECTORS.inputBox);
+    const input = this.findInput();
     if (!input || !isVisible(input)) {
-      // Check if we're on a login/auth page
       const url = window.location.href;
       if (/\/login|\/auth|\/signin/i.test(url)) {
         return {
@@ -76,7 +92,7 @@ export class ClaudeAdapter implements SiteAdapter {
         error: {
           reason: 'missing_selector',
           message:
-            'Could not find Claude prompt input box ([data-testid="chat-input"]). Open a Claude chat or update src/adapters/claude/selectors.ts.',
+            'Could not find Claude prompt input box. Use Auto-Detect / Pick Input or update src/adapters/claude/selectors.ts.',
         },
       };
     }
@@ -92,7 +108,7 @@ export class ClaudeAdapter implements SiteAdapter {
       return { ok: false, error: health.error };
     }
 
-    const input = queryFirst<HTMLElement>(CLAUDE_SELECTORS.inputBox);
+    const input = this.findInput();
     if (!input) {
       return {
         ok: false,
@@ -103,7 +119,10 @@ export class ClaudeAdapter implements SiteAdapter {
       };
     }
 
-    const ok = fillContentEditable(input, text);
+    const ok =
+      input instanceof HTMLTextAreaElement
+        ? fillTextarea(input, text)
+        : fillContentEditable(input, text);
     if (!ok) {
       return {
         ok: false,
@@ -122,7 +141,10 @@ export class ClaudeAdapter implements SiteAdapter {
   > {
     let btn: HTMLButtonElement | null = null;
     for (let i = 0; i < 8; i++) {
-      btn = queryFirst<HTMLButtonElement>(CLAUDE_SELECTORS.sendButton);
+      btn =
+        queryFirst<HTMLButtonElement>(
+          withOverride(this.model, 'sendButton', CLAUDE_SELECTORS.sendButton)
+        ) ?? findSendButtonHeuristic(this.findInput());
       if (btn && !btn.disabled && !btn.closest('[inert]')) break;
       await new Promise((r) => setTimeout(r, 100));
     }
@@ -132,7 +154,7 @@ export class ClaudeAdapter implements SiteAdapter {
         ok: false,
         error: {
           reason: 'missing_selector',
-          message: 'Could not find Claude Send button ([data-testid="chat-input-send"]).',
+          message: 'Could not find Claude Send button.',
         },
       };
     }
@@ -152,23 +174,29 @@ export class ClaudeAdapter implements SiteAdapter {
   }
 
   public isDone(): boolean {
-    const stopBtn = queryFirst<HTMLElement>(CLAUDE_SELECTORS.stopButton);
+    const stopBtn =
+      queryFirst<HTMLElement>(
+        withOverride(this.model, 'stopButton', CLAUDE_SELECTORS.stopButton)
+      ) ?? findStopButtonHeuristic(this.findInput());
     return !stopBtn || !isVisible(stopBtn);
   }
 
   public getAssistantMessageCount(): number {
-    return queryAllFirst<HTMLElement>(CLAUDE_SELECTORS.assistantMessage).length;
+    return queryAllFirst<HTMLElement>(
+      withOverride(this.model, 'assistantMessage', CLAUDE_SELECTORS.assistantMessage)
+    ).length;
   }
 
   public readReply(): ReadReplyResult | null {
-    const messages = queryAllFirst<HTMLElement>(CLAUDE_SELECTORS.assistantMessage);
+    const messages = queryAllFirst<HTMLElement>(
+      withOverride(this.model, 'assistantMessage', CLAUDE_SELECTORS.assistantMessage)
+    );
     const last = messages[messages.length - 1];
     if (!last) return null;
     return extractReplyFromContainer(last);
   }
 
   public detectError(): AdapterErrorResult | null {
-    // 1. Check URL for login redirects
     if (/\/login|\/auth|\/signin/i.test(window.location.href)) {
       return {
         reason: 'login_required',
@@ -176,7 +204,6 @@ export class ClaudeAdapter implements SiteAdapter {
       };
     }
 
-    // 2. Check known Claude error/notice regions
     for (const selector of CLAUDE_SELECTORS.errorRegions) {
       const el = document.querySelector<HTMLElement>(selector);
       if (!el) continue;
@@ -189,7 +216,6 @@ export class ClaudeAdapter implements SiteAdapter {
       }
     }
 
-    // 3. Check page title for Cloudflare / captcha interstitial
     const titleError = classifyErrorText(document.title);
     if (titleError && titleError.reason === 'captcha') {
       return titleError;
@@ -203,7 +229,9 @@ export class ClaudeAdapter implements SiteAdapter {
       return { found: false, hasReplyAfter: false };
     }
 
-    const userMessages = queryAllFirst<HTMLElement>(CLAUDE_SELECTORS.userMessage);
+    const userMessages = queryAllFirst<HTMLElement>(
+      withOverride(this.model, 'userMessage', CLAUDE_SELECTORS.userMessage)
+    );
     let matchedUserEl: HTMLElement | null = null;
     for (let i = userMessages.length - 1; i >= 0; i--) {
       const el = userMessages[i]!;
@@ -213,28 +241,36 @@ export class ClaudeAdapter implements SiteAdapter {
       }
     }
 
-    if (!matchedUserEl) {
-      return { found: false, hasReplyAfter: false };
+    if (matchedUserEl) {
+      const assistantMessages = queryAllFirst<HTMLElement>(
+        withOverride(this.model, 'assistantMessage', CLAUDE_SELECTORS.assistantMessage)
+      );
+      const afterMessages = assistantMessages.filter((el) => {
+        const pos = matchedUserEl!.compareDocumentPosition(el);
+        return Boolean(pos & Node.DOCUMENT_POSITION_FOLLOWING);
+      });
+
+      const latestAfter = afterMessages[afterMessages.length - 1];
+      if (latestAfter) {
+        return {
+          found: true,
+          hasReplyAfter: true,
+          reply: extractReplyFromContainer(latestAfter),
+        };
+      }
     }
 
-    // Look for an assistant message that appears AFTER matchedUserEl in DOM order
-    const assistantMessages = queryAllFirst<HTMLElement>(
-      CLAUDE_SELECTORS.assistantMessage
-    );
-    const afterMessages = assistantMessages.filter((el) => {
-      const pos = matchedUserEl!.compareDocumentPosition(el);
-      return Boolean(pos & Node.DOCUMENT_POSITION_FOLLOWING);
-    });
-
-    const latestAfter = afterMessages[afterMessages.length - 1];
-    if (!latestAfter) {
-      return { found: true, hasReplyAfter: false };
+    const heuristic = findTurnByPromptTagHeuristic(promptTag);
+    if (heuristic.userTurn) {
+      return {
+        found: true,
+        hasReplyAfter: Boolean(heuristic.assistantTurn),
+        reply: heuristic.assistantTurn
+          ? { text: heuristic.text, media: heuristic.media }
+          : undefined,
+      };
     }
 
-    return {
-      found: true,
-      hasReplyAfter: true,
-      reply: extractReplyFromContainer(latestAfter),
-    };
+    return { found: false, hasReplyAfter: false };
   }
 }

@@ -601,6 +601,58 @@ body {
   color: var(--text-secondary);
 }
 
+.sel-model-select {
+  background: var(--bg);
+  color: var(--text);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  padding: 3px 6px;
+  font-size: 11px;
+}
+
+.selectors-editor {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.selector-row {
+  display: grid;
+  grid-template-columns: 84px 1fr auto;
+  gap: 6px;
+  align-items: center;
+}
+
+.selector-slot-label {
+  font-size: 11px;
+  color: var(--text-secondary);
+}
+
+.selector-row input {
+  width: 100%;
+  background: var(--bg);
+  color: var(--text);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  padding: 5px 7px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 11px;
+}
+
+.selector-row input:focus {
+  outline: none;
+  border-color: var(--border-strong);
+}
+
+.sel-status {
+  font-size: 11px;
+  color: var(--text-secondary);
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  padding: 6px 8px;
+}
+
 /* ---- Callouts ---- */
 .callout {
   border-radius: var(--radius-sm);

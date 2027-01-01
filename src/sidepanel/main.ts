@@ -1,4 +1,11 @@
 import {
+  AllSelectorOverrides,
+  SELECTOR_SLOT_LABELS,
+  SELECTOR_SLOTS,
+  SelectorSlot,
+  SiteSelectorOverrides,
+} from '../adapters/selector-overrides.js';
+import {
   BackgroundEvent,
   HubSnapshot,
   PanelRequest,
@@ -75,6 +82,12 @@ const setPreambleEnabledEl = document.getElementById(
 const setPreambleTextEl = document.getElementById(
   'set-preamble-text'
 ) as HTMLTextAreaElement;
+const selModelEl = document.getElementById('sel-model') as HTMLSelectElement;
+const btnAutoDetectSel = document.getElementById('btn-auto-detect-sel')!;
+const btnResetSel = document.getElementById('btn-reset-sel')!;
+const btnSaveSel = document.getElementById('btn-save-sel')!;
+const selectorsEditorEl = document.getElementById('selectors-editor')!;
+const selStatusEl = document.getElementById('sel-status')!;
 const btnSaveSettings = document.getElementById('btn-save-settings')!;
 
 // Handoff drawer
@@ -387,6 +400,56 @@ function renderStepCard(step: Step): HTMLElement {
       if (currentSnapshot) render(currentSnapshot);
     });
     actions.appendChild(pasteBtn);
+
+    if (step.pauseReason === 'missing_selector') {
+      const autoBtn = document.createElement('button');
+      autoBtn.type = 'button';
+      autoBtn.className = 'btn btn-secondary btn-sm';
+      autoBtn.textContent = 'Auto-Detect';
+      autoBtn.addEventListener('click', async () => {
+        autoBtn.textContent = 'Scanning…';
+        const res = await sendPanelMessage<{
+          ok: boolean;
+          detected?: SiteSelectorOverrides;
+          error?: string;
+        }>({ type: 'PANEL_AUTO_DETECT_SELECTORS', model: step.model });
+        if (res.ok && res.detected && Object.keys(res.detected).length > 0) {
+          await sendPanelMessage({
+            type: 'PANEL_SAVE_SELECTOR_OVERRIDES',
+            model: step.model,
+            overrides: res.detected,
+          });
+          autoBtn.textContent = 'Saved — Retrying…';
+          void sendPanelMessage({ type: 'PANEL_RETRY_STEP', stepId: step.id });
+        } else {
+          autoBtn.textContent = 'Auto-Detect';
+          showValidationErrors([
+            res.error ?? `Could not auto-detect ${MODEL_LABELS[step.model]} selectors. Try "Pick Input".`,
+          ]);
+        }
+      });
+
+      const pickBtn = document.createElement('button');
+      pickBtn.type = 'button';
+      pickBtn.className = 'btn btn-secondary btn-sm';
+      pickBtn.textContent = 'Pick Input';
+      pickBtn.addEventListener('click', async () => {
+        pickBtn.textContent = 'Click in tab…';
+        const res = await sendPanelMessage<{
+          ok: boolean;
+          selector?: string;
+          error?: string;
+        }>({ type: 'PANEL_PICK_SELECTOR', model: step.model, slot: 'inputBox' });
+        if (res.ok && res.selector) {
+          pickBtn.textContent = 'Saved — Retrying…';
+          void sendPanelMessage({ type: 'PANEL_RETRY_STEP', stepId: step.id });
+        } else {
+          pickBtn.textContent = 'Pick Input';
+        }
+      });
+
+      actions.append(autoBtn, pickBtn);
+    }
 
     const skipBtn = document.createElement('button');
     skipBtn.type = 'button';
@@ -1042,6 +1105,148 @@ function renderToolsEditor(availableTools: ToolAvailabilityConfig): void {
   }
 }
 
+let cachedAllSelectorOverrides: AllSelectorOverrides = {};
+
+function showSelectorStatus(msg: string): void {
+  if (!msg) {
+    selStatusEl.classList.add('hidden');
+    selStatusEl.textContent = '';
+    return;
+  }
+  selStatusEl.textContent = msg;
+  selStatusEl.classList.remove('hidden');
+}
+
+function renderSelectorsEditor(
+  model: ModelId,
+  overrides: SiteSelectorOverrides,
+  notes?: Partial<Record<SelectorSlot, string>>
+): void {
+  selectorsEditorEl.textContent = '';
+  for (const slot of SELECTOR_SLOTS) {
+    const row = document.createElement('div');
+    row.className = 'selector-row';
+
+    const label = document.createElement('span');
+    label.className = 'selector-slot-label';
+    label.textContent = SELECTOR_SLOT_LABELS[slot];
+
+    const input = document.createElement('input');
+    input.type = 'text';
+    input.dataset.slot = slot;
+    input.value = overrides[slot] ?? '';
+    input.placeholder = notes?.[slot] ?? 'Default (built-in)';
+
+    const pickBtn = document.createElement('button');
+    pickBtn.type = 'button';
+    pickBtn.className = 'btn btn-ghost btn-sm';
+    pickBtn.textContent = 'Pick';
+    pickBtn.title = `Click to pick ${MODEL_LABELS[model]} ${SELECTOR_SLOT_LABELS[slot]} in the tab`;
+    pickBtn.addEventListener('click', async () => {
+      pickBtn.textContent = '…';
+      showSelectorStatus(`Click the ${MODEL_LABELS[model]} ${SELECTOR_SLOT_LABELS[slot]} in the tab (Esc to cancel)`);
+      const res = await sendPanelMessage<{
+        ok: boolean;
+        selector?: string;
+        overrides?: AllSelectorOverrides;
+        cancelled?: boolean;
+        error?: string;
+      }>({ type: 'PANEL_PICK_SELECTOR', model, slot });
+      pickBtn.textContent = 'Pick';
+      if (res.ok && res.selector) {
+        input.value = res.selector;
+        if (res.overrides) cachedAllSelectorOverrides = res.overrides;
+        showSelectorStatus(`Saved ${SELECTOR_SLOT_LABELS[slot]} override: ${res.selector}`);
+      } else if (res.cancelled) {
+        showSelectorStatus('Picker cancelled.');
+      } else {
+        showSelectorStatus(res.error ?? 'Could not start picker.');
+      }
+    });
+
+    row.append(label, input, pickBtn);
+    selectorsEditorEl.appendChild(row);
+  }
+}
+
+async function loadSelectorsEditor(): Promise<void> {
+  const res = await sendPanelMessage<{
+    ok: boolean;
+    overrides?: AllSelectorOverrides;
+  }>({ type: 'PANEL_GET_SELECTOR_OVERRIDES' });
+  if (res?.ok && res.overrides) {
+    cachedAllSelectorOverrides = res.overrides;
+  }
+  const model = selModelEl.value as ModelId;
+  renderSelectorsEditor(model, cachedAllSelectorOverrides[model] ?? {});
+  showSelectorStatus('');
+}
+
+selModelEl.addEventListener('change', () => {
+  const model = selModelEl.value as ModelId;
+  renderSelectorsEditor(model, cachedAllSelectorOverrides[model] ?? {});
+  showSelectorStatus('');
+});
+
+btnAutoDetectSel.addEventListener('click', async () => {
+  const model = selModelEl.value as ModelId;
+  showSelectorStatus(`Scanning ${MODEL_LABELS[model]} tab…`);
+  const res = await sendPanelMessage<{
+    ok: boolean;
+    detected?: SiteSelectorOverrides;
+    notes?: Partial<Record<SelectorSlot, string>>;
+    error?: string;
+  }>({ type: 'PANEL_AUTO_DETECT_SELECTORS', model });
+
+  if (!res.ok || !res.detected) {
+    showSelectorStatus(res.error ?? 'Auto-Detect failed.');
+    return;
+  }
+
+  const merged: SiteSelectorOverrides = {
+    ...(cachedAllSelectorOverrides[model] ?? {}),
+    ...res.detected,
+  };
+  renderSelectorsEditor(model, merged, res.notes);
+  const count = Object.keys(res.detected).length;
+  showSelectorStatus(
+    `Detected ${count} element${count === 1 ? '' : 's'} (highlighted in tab). Click "Save Selectors" to apply.`
+  );
+});
+
+btnSaveSel.addEventListener('click', async () => {
+  const model = selModelEl.value as ModelId;
+  const overrides: SiteSelectorOverrides = {};
+  for (const input of Array.from(
+    selectorsEditorEl.querySelectorAll<HTMLInputElement>('input[data-slot]')
+  )) {
+    const slot = input.dataset.slot as SelectorSlot;
+    const val = input.value.trim();
+    if (val) overrides[slot] = val;
+  }
+  const res = await sendPanelMessage<{
+    ok: boolean;
+    overrides?: AllSelectorOverrides;
+  }>({ type: 'PANEL_SAVE_SELECTOR_OVERRIDES', model, overrides });
+  if (res.ok && res.overrides) {
+    cachedAllSelectorOverrides = res.overrides;
+    showSelectorStatus(`Saved runtime selector overrides for ${MODEL_LABELS[model]}.`);
+  }
+});
+
+btnResetSel.addEventListener('click', async () => {
+  const model = selModelEl.value as ModelId;
+  const res = await sendPanelMessage<{
+    ok: boolean;
+    overrides?: AllSelectorOverrides;
+  }>({ type: 'PANEL_RESET_SELECTOR_OVERRIDES', model });
+  if (res.ok && res.overrides) {
+    cachedAllSelectorOverrides = res.overrides;
+    renderSelectorsEditor(model, {});
+    showSelectorStatus(`Reset ${MODEL_LABELS[model]} selectors to built-in defaults.`);
+  }
+});
+
 function openSettingsDrawer(): void {
   guideDrawer.classList.add('hidden');
   btnGuide.classList.remove('active');
@@ -1063,6 +1268,7 @@ function openSettingsDrawer(): void {
     setPreambleTextEl.value = s.sessionPreamble;
     renderAliasesEditor(s.aliases);
     renderToolsEditor(s.availableTools);
+    void loadSelectorsEditor();
   }
 }
 
