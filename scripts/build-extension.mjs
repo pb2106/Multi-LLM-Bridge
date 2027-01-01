@@ -45,6 +45,7 @@ async function buildExtension() {
   // 3. Build Content Scripts (self-contained IIFE bundles)
   const contentEntries = [
     { name: 'content-claude', entry: resolve(root, 'src/content/claude.ts') },
+    { name: 'content-chatgpt', entry: resolve(root, 'src/content/chatgpt.ts') },
   ];
 
   for (const item of contentEntries) {
