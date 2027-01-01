@@ -8,7 +8,9 @@ export const CHATGPT_SELECTORS = {
   inputBox: [
     'div.ProseMirror[contenteditable="true"][aria-label="Ask ChatGPT"]',
     'div.ProseMirror[data-composer-markdown][contenteditable="true"]',
+    '#prompt-textarea',
     'div.ProseMirror[contenteditable="true"][role="textbox"]',
+    'div[contenteditable="true"][role="textbox"]',
   ],
 
   /** Send button (visible once prompt has text) */

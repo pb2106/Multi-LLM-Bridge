@@ -38,6 +38,9 @@ export function isVisible(el: Element | null): boolean {
     if (style.display === 'none' || style.visibility === 'hidden' || style.opacity === '0') {
       return false;
     }
+    if (document.visibilityState === 'hidden') {
+      return true;
+    }
     const rect = el.getBoundingClientRect();
     return rect.width > 0 && rect.height > 0;
   }

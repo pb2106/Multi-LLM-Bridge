@@ -239,12 +239,19 @@ async function handlePanelMessage(message: PanelRequest): Promise<unknown> {
       const runId = `run-${now}`;
       const newSteps = buildStepsFromLines(lines, runId, now);
 
+      const nextOutputs = { ...currentState.outputs };
+      for (const step of newSteps) {
+        if (step.outputName) {
+          delete nextOutputs[step.outputName];
+        }
+      }
+
       currentState = {
         sessionId: currentState.sessionId,
         runId,
         inputText: message.inputText,
         steps: [...currentState.steps, ...newSteps],
-        outputs: { ...currentState.outputs },
+        outputs: nextOutputs,
         stopped: false,
         updatedAt: now,
       };
