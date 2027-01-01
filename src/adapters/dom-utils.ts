@@ -30,12 +30,31 @@ export function queryAllFirst<T extends Element = HTMLElement>(
   return [];
 }
 
+export function queryFirstVisible<T extends Element = HTMLElement>(
+  selectors: readonly string[],
+  root: ParentNode = document
+): T | null {
+  let fallback: T | null = null;
+  for (const selector of selectors) {
+    try {
+      const list = Array.from(root.querySelectorAll<T>(selector));
+      for (const el of list) {
+        if (!fallback) fallback = el;
+        if (isVisible(el)) return el;
+      }
+    } catch {
+      // Ignore invalid selector syntax
+    }
+  }
+  return fallback;
+}
+
 export function isVisible(el: Element | null): boolean {
   if (!el) return false;
   if (el instanceof HTMLElement) {
     if (el.hidden) return false;
     const style = window.getComputedStyle(el);
-    if (style.display === 'none' || style.visibility === 'hidden' || style.opacity === '0') {
+    if (style.display === 'none' || style.visibility === 'hidden') {
       return false;
     }
     if (document.visibilityState === 'hidden') {

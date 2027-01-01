@@ -11,6 +11,7 @@ import {
   isVisible,
   queryAllFirst,
   queryFirst,
+  queryFirstVisible,
 } from '../dom-utils.js';
 import { CHATGPT_SELECTORS } from './selectors.js';
 
@@ -46,7 +47,7 @@ export class ChatGPTAdapter implements SiteAdapter {
       return { ok: false, error };
     }
 
-    const input = queryFirst<HTMLElement>(CHATGPT_SELECTORS.inputBox);
+    const input = queryFirstVisible<HTMLElement>(CHATGPT_SELECTORS.inputBox);
     if (!input || !isVisible(input)) {
       if (/\/auth|\/login/i.test(window.location.href)) {
         return {
@@ -61,8 +62,7 @@ export class ChatGPTAdapter implements SiteAdapter {
         ok: false,
         error: {
           reason: 'missing_selector',
-          message:
-            'Could not find ChatGPT prompt input box. Open chatgpt.com or update src/adapters/chatgpt/selectors.ts.',
+          message: `Could not find visible ChatGPT prompt input box on ${window.location.pathname}. Open chatgpt.com or update src/adapters/chatgpt/selectors.ts.`,
         },
       };
     }
@@ -78,7 +78,7 @@ export class ChatGPTAdapter implements SiteAdapter {
       return { ok: false, error: health.error };
     }
 
-    const input = queryFirst<HTMLElement>(CHATGPT_SELECTORS.inputBox);
+    const input = queryFirstVisible<HTMLElement>(CHATGPT_SELECTORS.inputBox);
     if (!input) {
       return {
         ok: false,
