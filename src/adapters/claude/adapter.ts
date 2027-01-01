@@ -7,6 +7,7 @@ import {
 } from '../base.js';
 import {
   classifyErrorText,
+  domToMarkdown,
   fillContentEditable,
   fillTextarea,
   isVisible,
@@ -32,13 +33,10 @@ function extractReplyFromContainer(container: Element): ReadReplyResult {
   const text =
     proseParts.length > 0
       ? proseParts
-          .map((el) => (el.innerText || el.textContent || '').trim())
+          .map((el) => domToMarkdown(el))
           .filter(Boolean)
           .join('\n\n')
-      : (container instanceof HTMLElement
-          ? container.innerText
-          : container.textContent ?? ''
-        ).trim();
+      : domToMarkdown(container);
 
   const media: MediaItem[] = [];
   const fileCards = queryAllFirst<HTMLElement>(

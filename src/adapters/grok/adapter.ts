@@ -7,6 +7,7 @@ import {
 } from '../base.js';
 import {
   classifyErrorText,
+  domToMarkdown,
   fillContentEditable,
   fillTextarea,
   isVisible,
@@ -24,11 +25,7 @@ import { withOverride } from '../selector-overrides.js';
 import { GROK_SELECTORS } from './selectors.js';
 
 function extractReplyFromContainer(container: Element): ReadReplyResult {
-  const text = (
-    container instanceof HTMLElement
-      ? container.innerText
-      : container.textContent ?? ''
-  ).trim();
+  const text = domToMarkdown(container);
 
   const media: MediaItem[] = [];
   for (const img of Array.from(container.querySelectorAll<HTMLImageElement>('img'))) {

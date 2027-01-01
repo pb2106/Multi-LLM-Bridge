@@ -7,6 +7,7 @@ import {
 } from '../base.js';
 import {
   classifyErrorText,
+  domToMarkdown,
   fillContentEditable,
   fillTextarea,
   isVisible,
@@ -76,13 +77,9 @@ function extractReplyFromContainer(container: Element): ReadReplyResult {
   const textRoot = container.querySelector<HTMLElement>('[data-dil-response]');
   let text = '';
   if (textRoot) {
-    text = textRoot.innerText.trim();
+    text = domToMarkdown(textRoot);
   } else if (!container.matches(CHATGPT_SELECTORS.generatedImageGallery)) {
-    const clone = container.cloneNode(true) as HTMLElement;
-    for (const g of Array.from(clone.querySelectorAll(CHATGPT_SELECTORS.generatedImageGallery))) {
-      g.remove();
-    }
-    text = (clone.innerText || clone.textContent || '').trim();
+    text = domToMarkdown(container);
   }
 
   const scope =

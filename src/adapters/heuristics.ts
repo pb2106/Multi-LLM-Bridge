@@ -1,5 +1,5 @@
 import { MediaItem } from '../core/types.js';
-import { isVisible } from './dom-utils.js';
+import { domToMarkdown, isVisible } from './dom-utils.js';
 
 const SEARCH_LABEL_RE = /\b(search|filter|find)\b/i;
 const SEND_LABEL_RE = /\b(send|submit|ask)\b/i;
@@ -276,7 +276,7 @@ export function findTurnByPromptTagHeuristic(promptTag: string): {
         return {
           userTurn: cur,
           assistantTurn: sibling,
-          text: sibText,
+          text: domToMarkdown(sibling),
           media,
         };
       }

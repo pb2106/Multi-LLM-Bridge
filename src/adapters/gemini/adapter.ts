@@ -7,6 +7,7 @@ import {
 } from '../base.js';
 import {
   classifyErrorText,
+  domToMarkdown,
   fillContentEditable,
   fillTextarea,
   isVisible,
@@ -24,11 +25,7 @@ import { withOverride } from '../selector-overrides.js';
 import { GEMINI_SELECTORS } from './selectors.js';
 
 function extractReplyFromContainer(container: Element): ReadReplyResult {
-  const text = (
-    container instanceof HTMLElement
-      ? container.innerText
-      : container.textContent ?? ''
-  ).trim();
+  const text = domToMarkdown(container);
 
   const media: MediaItem[] = [];
   const searchRoot = container.closest('.response-container') ?? container;
