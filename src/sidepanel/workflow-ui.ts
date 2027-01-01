@@ -222,15 +222,23 @@ export class WorkflowController {
     if (state.stage === 'proposing') {
       const ids = state.participants.map((m) => state.proposalStepIds[m]);
       if (ids.some((id) => !id)) return;
-      const done = ids.every((id) => stepsById.get(id!)?.status === 'done');
-      if (!done) return;
+      const finished = ids.every((id) => {
+        const st = stepsById.get(id!)?.status;
+        return st === 'done' || st === 'skipped';
+      });
+      if (!finished) return;
 
       for (const m of state.participants) {
-        const s = stepsById.get(state.proposalStepIds[m]!)!;
-        state.proposals[m] = s.editedReply ?? s.reply ?? '';
+        const s = stepsById.get(state.proposalStepIds[m]!);
+        if (s?.status === 'done') {
+          state.proposals[m] = s.editedReply ?? s.reply ?? '';
+        }
       }
 
-      state.anonymized = anonymizeProposals(state.participants, state.proposals);
+      const activeParticipants = state.participants.filter((m) =>
+        Boolean(state.proposals[m]?.trim())
+      );
+      state.anonymized = anonymizeProposals(activeParticipants, state.proposals);
       if (state.anonymized.length <= 1) {
         state.stage = 'tiebreak';
         await this.persist();
@@ -238,7 +246,7 @@ export class WorkflowController {
       }
 
       state.stage = 'ranking';
-      const rankSteps = state.participants.map((model) => ({
+      const rankSteps = activeParticipants.map((model) => ({
         model,
         prompt: buildBlindRankingPrompt(state.request, model, state.anonymized),
       }));
@@ -247,7 +255,7 @@ export class WorkflowController {
         steps: rankSteps,
       });
       if (res.ok && res.stepIds) {
-        state.participants.forEach((m, idx) => {
+        activeParticipants.forEach((m, idx) => {
           state.rankingStepIds[m] = res.stepIds![idx];
         });
       }
@@ -256,14 +264,19 @@ export class WorkflowController {
     }
 
     if (state.stage === 'ranking') {
-      const ids = state.participants.map((m) => state.rankingStepIds[m]);
-      if (ids.some((id) => !id)) return;
-      const done = ids.every((id) => stepsById.get(id!)?.status === 'done');
-      if (!done) return;
+      const rankers = state.participants.filter((m) => Boolean(state.rankingStepIds[m]));
+      if (rankers.length === 0) return;
+      const finished = rankers.every((m) => {
+        const st = stepsById.get(state.rankingStepIds[m]!)?.status;
+        return st === 'done' || st === 'skipped';
+      });
+      if (!finished) return;
 
-      for (const m of state.participants) {
-        const s = stepsById.get(state.rankingStepIds[m]!)!;
-        state.rankings[m] = s.editedReply ?? s.reply ?? '';
+      for (const m of rankers) {
+        const s = stepsById.get(state.rankingStepIds[m]!);
+        if (s?.status === 'done') {
+          state.rankings[m] = s.editedReply ?? s.reply ?? '';
+        }
       }
       state.stage = 'tiebreak';
       await this.persist();
@@ -300,15 +313,19 @@ export class WorkflowController {
     }
 
     if (state.stage === 'reviewing') {
-      const reviewers = state.participants.filter((m) => m !== state.drafter);
-      const ids = reviewers.map((m) => state.reviewStepIds[m]);
-      if (ids.some((id) => !id)) return;
-      const done = ids.every((id) => stepsById.get(id!)?.status === 'done');
-      if (!done) return;
+      const reviewers = state.participants.filter((m) => Boolean(state.reviewStepIds[m]));
+      if (reviewers.length === 0) return;
+      const finished = reviewers.every((m) => {
+        const st = stepsById.get(state.reviewStepIds[m]!)?.status;
+        return st === 'done' || st === 'skipped';
+      });
+      if (!finished) return;
 
       for (const m of reviewers) {
-        const s = stepsById.get(state.reviewStepIds[m]!)!;
-        state.reviews[m] = s.editedReply ?? s.reply ?? '';
+        const s = stepsById.get(state.reviewStepIds[m]!);
+        if (s?.status === 'done') {
+          state.reviews[m] = s.editedReply ?? s.reply ?? '';
+        }
       }
 
       state.stage = 'finalizing';

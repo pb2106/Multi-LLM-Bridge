@@ -39,7 +39,7 @@ function resolveModelOrAlias(
 }
 
 export function parseFlow(input: string, options: ParseOptions = {}): ParseResult {
-  const defaultModel: ModelId = options.defaultModel ?? 'claude';
+  const defaultModel: ModelId = options.defaultModel ?? 'chatgpt';
   const aliases: RoleAlias[] = options.aliases ?? DEFAULT_ROLE_ALIASES;
 
   const rawLines = input.split(/\r?\n/);

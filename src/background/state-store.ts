@@ -15,7 +15,7 @@ const STORAGE_KEYS = {
   SCHEMA_VERSION: 'bridge_settings_schema_v',
 } as const;
 
-const CURRENT_SCHEMA_VERSION = 2;
+const CURRENT_SCHEMA_VERSION = 3;
 
 export interface PersistedHubData {
   state: ExecutionState;
@@ -62,9 +62,14 @@ export class StateStore {
     };
 
     if (savedSchemaVersion < CURRENT_SCHEMA_VERSION) {
-      settings.sendMode = 'auto';
-      settings.viewMode = 'final_only';
-      settings.grokFallbackToChatGPT = true;
+      if (savedSchemaVersion < 2) {
+        settings.sendMode = 'auto';
+        settings.viewMode = 'final_only';
+        settings.grokFallbackToChatGPT = true;
+      }
+      if (savedSchemaVersion < 3) {
+        settings.defaultModel = 'chatgpt';
+      }
       await chrome.storage.local.set({
         [STORAGE_KEYS.SETTINGS]: settings,
         [STORAGE_KEYS.SCHEMA_VERSION]: CURRENT_SCHEMA_VERSION,

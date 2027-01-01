@@ -169,7 +169,7 @@ export const DEFAULT_SCHEDULER_SETTINGS: SchedulerSettings = {
   stabilityMs: 2_500,
   stepTimeoutMs: 180_000,
   toolTimeoutMs: 600_000,
-  defaultModel: 'claude',
+  defaultModel: 'chatgpt',
   aliases: DEFAULT_ROLE_ALIASES,
   availableTools: DEFAULT_TOOL_CONFIG,
   sessionPreambleEnabled: true,
