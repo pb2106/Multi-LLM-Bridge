@@ -81,15 +81,21 @@
 
       <section id="model-bar" class="model-bar" aria-label="Model tabs"></section>
 
+      <section id="folder-bar" class="folder-bar" aria-label="Project folder"></section>
+
+      <section id="workflow-panel" class="workflow-panel hidden" aria-label="Active workflow"></section>
+
       <main id="chat-stream" class="chat-stream" aria-live="polite"></main>
 
       <section class="composer">
         <div id="validation-errors" class="error-box hidden" role="alert"></div>
 
         <div class="preset-bar" aria-label="Presets">
+          <button type="button" class="chip-btn" data-preset="/build ">/build</button>
+          <button type="button" class="chip-btn" data-preset="/change ">/change</button>
           <button type="button" class="chip-btn" data-preset="/audit ">/audit</button>
           <button type="button" class="chip-btn" data-preset="/brainstorm ">/brainstorm</button>
-          <button type="button" class="chip-btn" data-preset="/flow ">/flow (plain English)</button>
+          <button type="button" class="chip-btn" data-preset="/flow ">/flow</button>
         </div>
 
         <details id="input-details" class="input-details">

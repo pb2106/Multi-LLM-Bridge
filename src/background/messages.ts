@@ -53,6 +53,10 @@ export interface HubSnapshot {
 export type PanelRequest =
   | { type: 'PANEL_GET_SNAPSHOT' }
   | { type: 'PANEL_RUN_FLOW'; flowText: string; inputText?: string }
+  | {
+      type: 'PANEL_RUN_DIRECT_STEPS';
+      steps: Array<{ model: ModelId; prompt: string; outputName?: string }>;
+    }
   | { type: 'PANEL_STOP_ALL' }
   | { type: 'PANEL_NEW_SESSION' }
   | { type: 'PANEL_OPEN_MODEL_TAB'; model: ModelId }

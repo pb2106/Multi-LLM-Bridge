@@ -298,6 +298,49 @@ async function handlePanelMessage(message: PanelRequest): Promise<unknown> {
       return { ok: true, snapshot: await buildSnapshot() };
     }
 
+    case 'PANEL_RUN_DIRECT_STEPS': {
+      const now = Date.now();
+      const runId = `wf-${now}`;
+      const newSteps = message.steps.map((spec, idx) => ({
+        id: `${runId}-S${idx + 1}-${spec.model}`,
+        runId,
+        lineIndex: idx,
+        model: spec.model,
+        rawTemplate: spec.prompt,
+        outputName: spec.outputName,
+        dependencies: [],
+        referencedNames: [],
+        usesInput: false,
+        status: 'waiting' as const,
+        paused: false,
+        createdAt: now,
+        updatedAt: now,
+      }));
+
+      currentState = {
+        sessionId: currentState.sessionId,
+        runId,
+        inputText: currentState.inputText,
+        steps: [...currentState.steps, ...newSteps],
+        outputs: { ...currentState.outputs },
+        briefedModels: [...(currentState.briefedModels ?? [])],
+        stopped: false,
+        updatedAt: now,
+      };
+
+      const active = attachScheduler(currentState);
+      await persistState();
+      await broadcastSnapshot();
+
+      void active.start();
+
+      return {
+        ok: true,
+        stepIds: newSteps.map((s) => s.id),
+        snapshot: await buildSnapshot(),
+      };
+    }
+
     case 'PANEL_RETRY_STEP': {
       const active = scheduler ?? attachScheduler(currentState);
       active.retryStep(message.stepId);

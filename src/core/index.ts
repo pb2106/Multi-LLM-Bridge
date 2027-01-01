@@ -6,3 +6,5 @@ export * from './graph.js';
 export * from './scheduler.js';
 export * from './handoff.js';
 export * from './workflows/presets.js';
+export * from './workflows/build.js';
+export * from './workflows/change.js';

@@ -16,8 +16,11 @@ import {
   ValidationError,
 } from '../core/index.js';
 import { renderSanitisedMarkdown } from './sanitize.js';
+import { WorkflowController } from './workflow-ui.js';
 
 const modelBarEl = document.getElementById('model-bar')!;
+const folderBarEl = document.getElementById('folder-bar')!;
+const workflowPanelEl = document.getElementById('workflow-panel')!;
 const chatStreamEl = document.getElementById('chat-stream')!;
 const modeBadgeEl = document.getElementById('mode-badge')!;
 const validationErrorsEl = document.getElementById('validation-errors')!;
@@ -491,7 +494,15 @@ function render(snapshot: HubSnapshot): void {
     chatStreamEl.appendChild(renderStepCard(step));
   }
   chatStreamEl.scrollTop = chatStreamEl.scrollHeight;
+  void workflow.onSnapshot(snapshot);
 }
+
+const workflow = new WorkflowController(
+  folderBarEl,
+  workflowPanelEl,
+  sendPanelMessage,
+  (msg) => showValidationErrors([msg])
+);
 
 // ---- Event Listeners ----
 
@@ -508,6 +519,32 @@ btnRun.addEventListener('click', async () => {
   const rawInput = flowInputEl.value.trim();
   if (!rawInput) return;
   showValidationErrors([]);
+
+  // Explicit /build <request> (never auto-detected)
+  if (rawInput.startsWith('/build')) {
+    const request = rawInput.slice('/build'.length).trim();
+    if (!request) {
+      showValidationErrors(['Usage: /build <describe what to build>']);
+      return;
+    }
+    if (!currentSnapshot) return;
+    flowInputEl.value = '';
+    await workflow.startBuild(request, currentSnapshot);
+    return;
+  }
+
+  // Explicit /change <request> (never auto-detected)
+  if (rawInput.startsWith('/change')) {
+    const request = rawInput.slice('/change'.length).trim();
+    if (!request) {
+      showValidationErrors(['Usage: /change <describe what to change>']);
+      return;
+    }
+    if (!currentSnapshot) return;
+    flowInputEl.value = '';
+    await workflow.startChange(request, currentSnapshot);
+    return;
+  }
 
   const preset = expandPresetCommand(rawInput);
   const flowText = preset ? preset.flowText : rawInput;
@@ -689,6 +726,7 @@ btnNewSession.addEventListener('click', () => {
   editReplyOpen.clear();
   editReplyDrafts.clear();
   showValidationErrors([]);
+  void workflow.reset();
   void sendPanelMessage({ type: 'PANEL_NEW_SESSION' });
 });
 
@@ -722,10 +760,12 @@ chrome.runtime.onMessage.addListener((message: BackgroundEvent) => {
 });
 
 // Initial load
-sendPanelMessage<{ ok: true; snapshot: HubSnapshot }>({
-  type: 'PANEL_GET_SNAPSHOT',
-}).then((res) => {
-  if (res?.ok && res.snapshot) {
-    render(res.snapshot);
-  }
-});
+void workflow.init().then(() =>
+  sendPanelMessage<{ ok: true; snapshot: HubSnapshot }>({
+    type: 'PANEL_GET_SNAPSHOT',
+  }).then((res) => {
+    if (res?.ok && res.snapshot) {
+      render(res.snapshot);
+    }
+  })
+);
