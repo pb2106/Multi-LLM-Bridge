@@ -69,18 +69,18 @@ export function buildChangeDraftPrompt(
   report: AgentFileMeta | null
 ): string {
   return [
-    'Draft a concise DELTA-ONLY coding task in Markdown for the requested change.',
-    'Do NOT repeat unchanged work from the previous task — describe only what needs to change.',
+    'Draft a concise DELTA-ONLY coding prompt in Markdown for an AI coding agent (Antigravity) covering the requested change.',
+    'Do NOT repeat unchanged work from the previous prompt — describe only what needs to change and how to verify it.',
     '',
     `## Change Request\n${request}`,
     '',
     latestTask
-      ? `## Latest Task (${latestTask.filename})\n${latestTask.content}`
-      : '## Latest Task\n(none)',
+      ? `## Previous Prompt (${latestTask.filename})\n${latestTask.content}`
+      : '## Previous Prompt\n(none)',
     '',
     report
-      ? `## Latest Agent Report (.agent/report.md)\n${report.content}`
-      : '## Latest Agent Report\n(missing)',
+      ? `## Context / Report\n${report.content}`
+      : '## Context / Report\n(none attached)',
   ].join('\n');
 }
 
@@ -90,18 +90,18 @@ export function buildChangeReviewPrompt(
   report: AgentFileMeta | null
 ): string {
   return [
-    'Review this change request against the latest task and agent report.',
-    'Provide at most 3 concrete risks, missing edge cases, or scope guardrails for the delta task (or "LGTM").',
+    'Review this change request against the previous prompt and context.',
+    'Provide at most 3 concrete risks, missing edge cases, or scope guardrails for the delta prompt (or "LGTM").',
     '',
     `## Change Request\n${request}`,
     '',
     latestTask
-      ? `## Latest Task (${latestTask.filename})\n${latestTask.content}`
-      : '## Latest Task\n(none)',
+      ? `## Previous Prompt (${latestTask.filename})\n${latestTask.content}`
+      : '## Previous Prompt\n(none)',
     '',
     report
-      ? `## Latest Agent Report (.agent/report.md)\n${report.content}`
-      : '## Latest Agent Report\n(missing)',
+      ? `## Context / Report\n${report.content}`
+      : '## Context / Report\n(none attached)',
   ].join('\n');
 }
 
@@ -111,10 +111,10 @@ export function buildChangeFinalizePrompt(
   reviewText: string
 ): string {
   return [
-    'Finalize this delta-only coding task by incorporating any valid points from the reviewer.',
-    'Output ONLY the final clean Markdown delta task ready to save as the next numbered .agent/task-NNN.md.',
+    'Finalize this delta-only coding prompt by incorporating any valid points from the reviewer.',
+    'Output ONLY the final, clean, self-contained Markdown prompt ready to paste directly into Antigravity (no meta-commentary before or after).',
     '',
-    '## Draft Delta Task',
+    '## Draft Delta Prompt',
     draftDelta,
     '',
     `## Review from ${MODEL_LABELS[reviewer]}`,

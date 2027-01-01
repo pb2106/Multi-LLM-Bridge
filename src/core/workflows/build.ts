@@ -160,24 +160,24 @@ export function buildDraftTaskPrompt(
     .join('\n\n');
 
   return [
-    'Draft a detailed, implementation-ready coding task in Markdown based on the winning approach below.',
+    'Draft a detailed, implementation-ready coding prompt for an AI coding agent (Antigravity) based on the winning approach below.',
     `Original request: ${request}`,
     '',
     `## Winning Approach (${winner.label})`,
     winner.text,
     '',
     rankingNotes ? `## Peer Ranking Notes & Risks\n${rankingNotes}\n` : '',
-    'Include: Goal, exact files/modules to create or change, step-by-step implementation details, edge cases, and verification/test checklist.',
+    'Include: Goal, exact files/modules to create or change, step-by-step implementation details, edge cases, constraints, and verification/test checklist.',
   ].join('\n');
 }
 
 export function buildSinglePassReviewPrompt(draftTask: string): string {
   return [
-    'Review this coding task draft ONCE.',
+    'Review this coding prompt draft ONCE.',
     'Reply with AT MOST 3 concrete additions or fixes (bulleted, specific, actionable), OR reply with "LGTM" if no critical fixes are needed.',
     'Do not rewrite the whole document.',
     '',
-    '## Draft Coding Task',
+    '## Draft Coding Prompt',
     draftTask,
   ].join('\n');
 }
@@ -191,10 +191,10 @@ export function buildFinalizeTaskPrompt(
     .join('\n\n');
 
   return [
-    'Finalize the coding task below by incorporating valid concrete fixes from the peer reviews.',
-    'Output ONLY the final clean Markdown task document (ready to save as .agent/task-NNN.md).',
+    'Finalize the coding prompt below by incorporating valid concrete fixes from the peer reviews.',
+    'Output ONLY the final, clean, self-contained Markdown prompt ready to paste directly into Antigravity for implementation (no meta-commentary before or after).',
     '',
-    '## Draft Task',
+    '## Draft Prompt',
     draftTask,
     '',
     '## Peer Reviews',

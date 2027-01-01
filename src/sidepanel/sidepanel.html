@@ -35,6 +35,9 @@
           </div>
 
           <div class="icon-group">
+            <button id="btn-guide" class="icon-btn" type="button" title="Commands, Aliases &amp; Syntax Guide" aria-label="Guide">
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>
+            </button>
             <button id="btn-handoff" class="icon-btn" type="button" title="Project Handoff Brief" aria-label="Project Handoff">
               <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/></svg>
             </button>
@@ -50,6 +53,66 @@
           </div>
         </div>
       </header>
+
+      <section id="guide-drawer" class="drawer hidden" aria-label="Command and Syntax Guide">
+        <div class="drawer-header">
+          <span class="drawer-title">Commands &amp; Usage Guide</span>
+          <span class="drawer-subtitle">Click any command or alias to insert it</span>
+        </div>
+
+        <div class="guide-list">
+          <div class="guide-item">
+            <div class="guide-item-head">
+              <code>/build &lt;request&gt;</code>
+              <button type="button" class="btn btn-ghost btn-sm guide-insert-btn" data-insert="/build ">Insert</button>
+            </div>
+            <p class="guide-desc">All models propose an approach blindly → peer-rank each other → you pick the winner → <strong>Claude</strong> drafts &amp; finalizes a copy-paste prompt for Antigravity.</p>
+          </div>
+
+          <div class="guide-item">
+            <div class="guide-item-head">
+              <code>/change &lt;request&gt;</code>
+              <button type="button" class="btn btn-ghost btn-sm guide-insert-btn" data-insert="/change ">Insert</button>
+            </div>
+            <p class="guide-desc">Uses your last finalized prompt (plus any attached <code>{input}</code> context) → <strong>Claude</strong> + 1 reviewer draft a delta-only follow-up prompt for Antigravity.</p>
+          </div>
+
+          <div class="guide-item">
+            <div class="guide-item-head">
+              <code>/audit [topic or {input}]</code>
+              <button type="button" class="btn btn-ghost btn-sm guide-insert-btn" data-insert="/audit ">Insert</button>
+            </div>
+            <p class="guide-desc">Runs 4 parallel critiques (bugs, facts, alternatives, production failure roast) and has Claude merge them into a prioritized action list.</p>
+          </div>
+
+          <div class="guide-item">
+            <div class="guide-item-head">
+              <code>/brainstorm [topic]</code>
+              <button type="button" class="btn btn-ghost btn-sm guide-insert-btn" data-insert="/brainstorm ">Insert</button>
+            </div>
+            <p class="guide-desc">ChatGPT generates 5 angles + Gemini gathers real-world facts → Grok tears apart weak ideas → Claude synthesizes the top 2–3 options.</p>
+          </div>
+
+          <div class="guide-item">
+            <div class="guide-item-head">
+              <code>/flow &lt;plain English&gt;</code>
+              <button type="button" class="btn btn-ghost btn-sm guide-insert-btn" data-insert="/flow ">Insert</button>
+            </div>
+            <p class="guide-desc">Asks Claude to convert plain English into flow lines for your review before running.</p>
+          </div>
+        </div>
+
+        <div class="section-label">Your Role Aliases</div>
+        <div id="guide-aliases" class="guide-aliases"></div>
+
+        <div class="section-label">Flow Syntax</div>
+        <div class="guide-syntax">
+          <div><code>@claude @gemini ...</code> — run models in parallel</div>
+          <div><code>-&gt; a</code> and <code>{a}</code> — save a reply and pass it to later lines</div>
+          <div><code>{input}</code> — insert attached file or pasted text</div>
+          <div><code>@chatgpt:image ...</code> — use a native site tool</div>
+        </div>
+      </section>
 
       <section id="handoff-drawer" class="drawer hidden" aria-label="Project Handoff">
         <div class="drawer-header">
@@ -138,7 +201,13 @@
           </label>
         </div>
 
-        <div class="section-label">Role Aliases</div>
+        <div class="section-header">
+          <span class="section-label">Role Aliases</span>
+          <div class="section-actions">
+            <button id="btn-add-alias" class="btn btn-ghost btn-sm" type="button">+ Add</button>
+            <button id="btn-reset-aliases" class="btn btn-ghost btn-sm" type="button">Reset</button>
+          </div>
+        </div>
         <div id="aliases-editor" class="aliases-editor"></div>
 
         <div class="section-label">Available Tools per Site</div>
@@ -164,7 +233,7 @@
       </section>
 
       <section id="model-bar" class="model-bar" aria-label="Connected models"></section>
-      <section id="folder-bar" class="folder-bar" aria-label="Project folder"></section>
+      <section id="folder-bar" class="folder-bar hidden" aria-label="Project folder"></section>
       <section id="workflow-panel" class="workflow-panel hidden" aria-label="Active workflow"></section>
 
       <main id="chat-stream" class="chat-stream" aria-live="polite"></main>
@@ -173,12 +242,14 @@
         <div id="validation-errors" class="callout callout-error hidden" role="alert"></div>
 
         <div class="preset-bar" aria-label="Presets">
-          <button type="button" class="preset-chip" data-preset="/build ">/build</button>
-          <button type="button" class="preset-chip" data-preset="/change ">/change</button>
-          <button type="button" class="preset-chip" data-preset="/audit ">/audit</button>
-          <button type="button" class="preset-chip" data-preset="/brainstorm ">/brainstorm</button>
-          <button type="button" class="preset-chip" data-preset="/flow ">/flow</button>
+          <button type="button" class="preset-chip" data-preset="/build " title="Multi-model proposals → blind peer ranking → Claude generates the final Antigravity prompt">/build</button>
+          <button type="button" class="preset-chip" data-preset="/change " title="Claude + reviewer draft a delta-only Antigravity prompt from your last build &amp; {input}">/change</button>
+          <button type="button" class="preset-chip" data-preset="/audit " title="4 parallel critiques merged by Claude into a prioritized action list">/audit</button>
+          <button type="button" class="preset-chip" data-preset="/brainstorm " title="ChatGPT ideas + Gemini facts → Grok roast → Claude synthesis">/brainstorm</button>
+          <button type="button" class="preset-chip" data-preset="/flow " title="Convert plain English into reviewable flow lines">/flow</button>
         </div>
+
+        <div id="alias-bar" class="alias-bar" aria-label="Role aliases"></div>
 
         <div id="input-popover" class="input-popover hidden">
           <div class="popover-header">

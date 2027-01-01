@@ -1,7 +1,6 @@
 import { HubSnapshot, PanelRequest } from '../background/messages.js';
 import {
   anonymizeProposals,
-  appendReportFooter,
   buildBlindRankingPrompt,
   buildChangeDraftPrompt,
   buildChangeFinalizePrompt,
@@ -12,24 +11,15 @@ import {
   buildSinglePassReviewPrompt,
   BuildWorkflowState,
   ChangeWorkflowState,
-  checkReportFreshness,
   createBuildWorkflow,
   MODEL_IDS,
   MODEL_LABELS,
   ModelId,
   Step,
 } from '../core/index.js';
-import {
-  getProjectFolderStatus,
-  loadFallbackAgentFiles,
-  pickProjectFolder,
-  ProjectFolderStatus,
-  readAgentDirectory,
-  regrantProjectFolderPermission,
-  writeAgentTaskFile,
-} from './fs-access.js';
 
 const WORKFLOW_STORAGE_KEY = 'bridge_active_workflow';
+const LAST_PROMPT_STORAGE_KEY = 'bridge_last_antigravity_prompt';
 
 type ActiveWorkflow =
   | { kind: 'build'; state: BuildWorkflowState }
@@ -38,12 +28,7 @@ type ActiveWorkflow =
 
 export class WorkflowController {
   private active: ActiveWorkflow = null;
-  private folderStatus: ProjectFolderStatus = {
-    supported: true,
-    selected: false,
-    name: null,
-    hasPermission: false,
-  };
+  private lastPrompt: { text: string; updatedAt: number } | null = null;
   private approvalDraft = '';
   private advancing = false;
 
@@ -55,21 +40,32 @@ export class WorkflowController {
   ) {}
 
   public async init(): Promise<void> {
-    this.folderStatus = await getProjectFolderStatus();
+    this.folderBarEl.classList.add('hidden');
     try {
-      const stored = await chrome.storage.local.get(WORKFLOW_STORAGE_KEY);
+      const stored = await chrome.storage.local.get([
+        WORKFLOW_STORAGE_KEY,
+        LAST_PROMPT_STORAGE_KEY,
+      ]);
       if (stored[WORKFLOW_STORAGE_KEY]) {
         this.active = stored[WORKFLOW_STORAGE_KEY] as ActiveWorkflow;
+      }
+      if (stored[LAST_PROMPT_STORAGE_KEY]) {
+        this.lastPrompt = stored[LAST_PROMPT_STORAGE_KEY] as {
+          text: string;
+          updatedAt: number;
+        };
       }
     } catch {
       this.active = null;
     }
-    this.renderFolderBar();
     this.renderWorkflowPanel();
   }
 
   private async persist(): Promise<void> {
-    await chrome.storage.local.set({ [WORKFLOW_STORAGE_KEY]: this.active });
+    await chrome.storage.local.set({
+      [WORKFLOW_STORAGE_KEY]: this.active,
+      [LAST_PROMPT_STORAGE_KEY]: this.lastPrompt,
+    });
   }
 
   public async reset(): Promise<void> {
@@ -82,6 +78,8 @@ export class WorkflowController {
   public async startBuild(request: string, snapshot: HubSnapshot): Promise<void> {
     const connected = MODEL_IDS.filter((m) => snapshot.tabs[m].connected);
     const state = createBuildWorkflow(request, connected);
+    // Claude always generates the final Antigravity prompt by default
+    state.drafter = 'claude';
     this.active = { kind: 'build', state };
     this.approvalDraft = '';
     await this.persist();
@@ -93,56 +91,47 @@ export class WorkflowController {
     }
   }
 
-  public async startChange(request: string, snapshot: HubSnapshot): Promise<void> {
-    this.folderStatus = await getProjectFolderStatus();
-    if (!this.folderStatus.selected || !this.folderStatus.hasPermission) {
-      this.showError(
-        this.folderStatus.supported
-          ? 'Select a project folder (or re-grant folder access) before running /change so we can read .agent/task-NNN.md and .agent/report.md.'
-          : 'Click "Load .agent Folder" first so /change can read your existing .agent/task-NNN.md and .agent/report.md.'
-      );
-      this.renderFolderBar();
-      return;
-    }
-
-    let dir;
-    try {
-      dir = await readAgentDirectory();
-    } catch (err) {
-      this.showError(err instanceof Error ? err.message : String(err));
-      return;
-    }
-
-    const freshness = checkReportFreshness(dir.latestTask, dir.report);
+  public async startChange(
+    request: string,
+    snapshot: HubSnapshot,
+    contextText?: string
+  ): Promise<void> {
     const connected = MODEL_IDS.filter((m) => snapshot.tabs[m].connected);
-    const drafter: ModelId = connected.includes('claude')
-      ? 'claude'
-      : connected[0] ?? 'claude';
+    const drafter: ModelId = 'claude';
     const reviewer: ModelId =
-      connected.find((m) => m !== drafter) ??
-      (drafter === 'chatgpt' ? 'gemini' : 'chatgpt');
+      connected.find((m) => m !== drafter) ?? 'chatgpt';
+
+    const latestTask = this.lastPrompt
+      ? {
+          filename: 'previous-antigravity-prompt.md',
+          content: this.lastPrompt.text,
+          lastModified: this.lastPrompt.updatedAt,
+        }
+      : null;
+
+    const report = contextText?.trim()
+      ? {
+          filename: 'attached-context.md',
+          content: contextText.trim(),
+          lastModified: Date.now(),
+        }
+      : null;
 
     const state: ChangeWorkflowState = {
       id: `change-${Date.now()}`,
       request: request.trim(),
-      stage: freshness.ok ? 'drafting' : 'report_warning',
+      stage: 'drafting',
       drafter,
       reviewer,
-      latestTask: dir.latestTask,
-      report: dir.report,
-      nextTaskFilename: dir.nextTaskFilename,
-      reportWarning: freshness.warning,
+      latestTask,
+      report,
+      nextTaskFilename: 'antigravity-change-prompt.md',
     };
 
     this.active = { kind: 'change', state };
     this.approvalDraft = '';
     await this.persist();
-
-    if (state.stage === 'drafting') {
-      await this.dispatchChangeDrafting(state);
-    } else {
-      this.renderWorkflowPanel();
-    }
+    await this.dispatchChangeDrafting(state);
   }
 
   /**
@@ -393,91 +382,6 @@ export class WorkflowController {
     }
   }
 
-  public renderFolderBar(): void {
-    this.folderBarEl.textContent = '';
-
-    const info = document.createElement('div');
-    info.className = 'folder-info';
-
-    const iconWrap = document.createElement('span');
-    iconWrap.style.display = 'inline-flex';
-    iconWrap.innerHTML =
-      '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg>';
-
-    const label = document.createElement('span');
-    label.className = 'folder-label';
-    if (!this.folderStatus.supported) {
-      label.textContent = this.folderStatus.selected
-        ? `${this.folderStatus.name} (.agent loaded)`
-        : 'Task export: Download mode';
-    } else if (!this.folderStatus.selected) {
-      label.textContent = 'No project folder selected';
-    } else if (this.folderStatus.hasPermission) {
-      label.textContent = this.folderStatus.name ?? 'Project folder';
-    } else {
-      label.textContent = `${this.folderStatus.name} · permission needed`;
-    }
-
-    info.append(iconWrap, label);
-
-    const actions = document.createElement('div');
-    actions.className = 'folder-actions';
-
-    if (!this.folderStatus.supported) {
-      const uploadLabel = document.createElement('label');
-      uploadLabel.className = 'btn btn-ghost btn-sm file-label';
-      uploadLabel.title = 'Load an existing .agent folder for /change';
-      uploadLabel.innerHTML =
-        '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg><span>Load .agent</span>';
-      const input = document.createElement('input');
-      input.type = 'file';
-      input.hidden = true;
-      input.multiple = true;
-      input.setAttribute('webkitdirectory', '');
-      input.addEventListener('change', async () => {
-        if (!input.files || input.files.length === 0) return;
-        this.folderStatus = await loadFallbackAgentFiles(input.files);
-        this.renderFolderBar();
-      });
-      uploadLabel.appendChild(input);
-      actions.appendChild(uploadLabel);
-      this.folderBarEl.append(info, actions);
-      return;
-    }
-
-    if (this.folderStatus.selected && !this.folderStatus.hasPermission) {
-      const regrantBtn = document.createElement('button');
-      regrantBtn.type = 'button';
-      regrantBtn.className = 'btn btn-primary btn-sm';
-      regrantBtn.textContent = 'Re-grant';
-      regrantBtn.addEventListener('click', async () => {
-        try {
-          this.folderStatus = await regrantProjectFolderPermission();
-          this.renderFolderBar();
-        } catch (err) {
-          this.showError(err instanceof Error ? err.message : String(err));
-        }
-      });
-      actions.appendChild(regrantBtn);
-    }
-
-    const pickBtn = document.createElement('button');
-    pickBtn.type = 'button';
-    pickBtn.className = 'btn btn-ghost btn-sm';
-    pickBtn.textContent = this.folderStatus.selected ? 'Change' : 'Select folder';
-    pickBtn.addEventListener('click', async () => {
-      try {
-        this.folderStatus = await pickProjectFolder();
-        this.renderFolderBar();
-      } catch (err) {
-        if (err instanceof DOMException && err.name === 'AbortError') return;
-        this.showError(err instanceof Error ? err.message : String(err));
-      }
-    });
-    actions.appendChild(pickBtn);
-
-    this.folderBarEl.append(info, actions);
-  }
 
   public renderWorkflowPanel(): void {
     if (!this.active) {
@@ -606,22 +510,40 @@ export class WorkflowController {
     }
 
     if (state.stage === 'approval') {
-      this.renderApprovalEditor(state.finalText ?? '', async (approvedText) => {
-        const withFooter = appendReportFooter(approvedText);
-        const written = await writeAgentTaskFile(withFooter);
-        state.writtenFilename = `.agent/${written.filename}`;
-        state.stage = 'done';
-        await this.persist();
-        this.renderWorkflowPanel();
-      });
+      this.renderApprovalEditor(
+        state.finalText ?? '',
+        `antigravity-build-${state.id}.md`,
+        async (approvedText) => {
+          this.lastPrompt = { text: approvedText, updatedAt: Date.now() };
+          state.finalText = approvedText;
+          state.stage = 'done';
+          await this.persist();
+          this.renderWorkflowPanel();
+        }
+      );
       return;
     }
 
     if (state.stage === 'done') {
       const p = document.createElement('p');
       p.className = 'wf-done';
-      p.textContent = `Saved ${state.writtenFilename}. Tell your Antigravity agent to implement it (it will write .agent/report.md when done).`;
+      p.textContent =
+        'Final Antigravity prompt copied! Paste it into Antigravity to implement. Use /change <request> later for follow-up deltas.';
       this.workflowPanelEl.appendChild(p);
+
+      const copyAgain = document.createElement('button');
+      copyAgain.type = 'button';
+      copyAgain.className = 'btn btn-secondary btn-sm';
+      copyAgain.textContent = 'Copy Prompt Again';
+      copyAgain.addEventListener('click', async () => {
+        if (!state.finalText) return;
+        await navigator.clipboard.writeText(state.finalText);
+        copyAgain.textContent = 'Copied!';
+        setTimeout(() => {
+          copyAgain.textContent = 'Copy Prompt Again';
+        }, 1200);
+      });
+      this.workflowPanelEl.appendChild(copyAgain);
       return;
     }
 
@@ -632,75 +554,59 @@ export class WorkflowController {
   }
 
   private renderChangeBody(state: ChangeWorkflowState): void {
-    if (state.stage === 'report_warning') {
-      const warn = document.createElement('p');
-      warn.className = 'wf-warn';
-      warn.textContent = state.reportWarning ?? 'Report check warning.';
-      this.workflowPanelEl.appendChild(warn);
-
-      const row = document.createElement('div');
-      row.className = 'pause-actions';
-
-      const revSel = document.createElement('select');
-      for (const m of MODEL_IDS) {
-        if (m === state.drafter) continue;
-        const opt = document.createElement('option');
-        opt.value = m;
-        opt.textContent = `Reviewer: ${MODEL_LABELS[m]}`;
-        if (m === state.reviewer) opt.selected = true;
-        revSel.appendChild(opt);
-      }
-      revSel.addEventListener('change', () => {
-        state.reviewer = revSel.value as ModelId;
-      });
-
-      const contBtn = document.createElement('button');
-      contBtn.type = 'button';
-      contBtn.className = 'btn btn-primary btn-sm';
-      contBtn.textContent = 'Continue Anyway';
-      contBtn.addEventListener('click', () => {
-        void this.dispatchChangeDrafting(state);
-      });
-
-      row.append(revSel, contBtn);
-      this.workflowPanelEl.appendChild(row);
-      return;
-    }
-
     if (state.stage === 'approval') {
-      this.renderApprovalEditor(state.finalText ?? '', async (approvedText) => {
-        const withFooter = appendReportFooter(approvedText);
-        const written = await writeAgentTaskFile(withFooter);
-        state.writtenFilename = `.agent/${written.filename}`;
-        state.stage = 'done';
-        await this.persist();
-        this.renderWorkflowPanel();
-      });
+      this.renderApprovalEditor(
+        state.finalText ?? '',
+        `antigravity-change-${state.id}.md`,
+        async (approvedText) => {
+          this.lastPrompt = { text: approvedText, updatedAt: Date.now() };
+          state.finalText = approvedText;
+          state.stage = 'done';
+          await this.persist();
+          this.renderWorkflowPanel();
+        }
+      );
       return;
     }
 
     if (state.stage === 'done') {
       const p = document.createElement('p');
       p.className = 'wf-done';
-      p.textContent = `Saved delta task ${state.writtenFilename} (previous task files preserved).`;
+      p.textContent =
+        'Final Antigravity delta prompt copied! Paste it directly into Antigravity.';
       this.workflowPanelEl.appendChild(p);
+
+      const copyAgain = document.createElement('button');
+      copyAgain.type = 'button';
+      copyAgain.className = 'btn btn-secondary btn-sm';
+      copyAgain.textContent = 'Copy Prompt Again';
+      copyAgain.addEventListener('click', async () => {
+        if (!state.finalText) return;
+        await navigator.clipboard.writeText(state.finalText);
+        copyAgain.textContent = 'Copied!';
+        setTimeout(() => {
+          copyAgain.textContent = 'Copy Prompt Again';
+        }, 1200);
+      });
+      this.workflowPanelEl.appendChild(copyAgain);
       return;
     }
 
     const status = document.createElement('p');
     status.className = 'wf-note';
-    status.textContent = `Running /change "${state.stage}" steps below...`;
+    status.textContent = `Running /change "${state.stage}" steps below (Claude + ${MODEL_LABELS[state.reviewer]})...`;
     this.workflowPanelEl.appendChild(status);
   }
 
   private renderApprovalEditor(
     initialText: string,
+    downloadFilename: string,
     onApprove: (text: string) => Promise<void>
   ): void {
     const note = document.createElement('p');
     note.className = 'wf-note';
     note.textContent =
-      'Edit or approve the finalized task below. The .agent/report.md instruction footer is appended automatically on save.';
+      'Claude generated the final Antigravity prompt below. Edit if needed, then copy and paste it into Antigravity.';
 
     const ta = document.createElement('textarea');
     ta.className = 'wf-approval-textarea';
@@ -715,37 +621,38 @@ export class WorkflowController {
 
     const copyBtn = document.createElement('button');
     copyBtn.type = 'button';
-    copyBtn.className = 'btn btn-secondary btn-sm';
-    copyBtn.textContent = 'Copy Task';
+    copyBtn.className = 'btn btn-primary btn-sm';
+    copyBtn.textContent = 'Copy Prompt for Antigravity';
     copyBtn.addEventListener('click', async () => {
       const content = ta.value.trim();
       if (!content) return;
-      await navigator.clipboard.writeText(appendReportFooter(content));
-      copyBtn.textContent = 'Copied!';
-      setTimeout(() => {
-        copyBtn.textContent = 'Copy Task';
-      }, 1200);
-    });
-
-    const approveBtn = document.createElement('button');
-    approveBtn.type = 'button';
-    approveBtn.className = 'btn btn-primary btn-sm';
-    approveBtn.textContent = this.folderStatus.supported
-      ? 'Approve & Write .agent/task-NNN.md'
-      : 'Approve & Download task-NNN.md';
-    approveBtn.addEventListener('click', async () => {
-      const content = ta.value.trim();
-      if (!content) return;
       try {
+        await navigator.clipboard.writeText(content);
         await onApprove(content);
       } catch (err) {
         this.showError(err instanceof Error ? err.message : String(err));
-        this.folderStatus = await getProjectFolderStatus();
-        this.renderFolderBar();
       }
     });
 
-    btnRow.append(copyBtn, approveBtn);
+    const dlBtn = document.createElement('button');
+    dlBtn.type = 'button';
+    dlBtn.className = 'btn btn-secondary btn-sm';
+    dlBtn.textContent = 'Download .md';
+    dlBtn.addEventListener('click', () => {
+      const content = ta.value.trim();
+      if (!content) return;
+      const blob = new Blob([content], { type: 'text/markdown;charset=utf-8' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = downloadFilename;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 5000);
+    });
+
+    btnRow.append(copyBtn, dlBtn);
     this.workflowPanelEl.append(note, ta, btnRow);
   }
 }

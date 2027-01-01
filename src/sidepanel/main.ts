@@ -4,6 +4,7 @@ import {
   PanelRequest,
 } from '../background/messages.js';
 import {
+  DEFAULT_ROLE_ALIASES,
   expandPresetCommand,
   extractDraftFlowForReview,
   formatHandoffBrief,
@@ -34,6 +35,7 @@ const btnCloseInputPopover = document.getElementById('btn-close-input-popover')!
 const composerCardEl = document.getElementById('composer-card')!;
 const dropOverlayEl = document.getElementById('drop-overlay')!;
 const attachmentTrayEl = document.getElementById('attachment-tray')!;
+const aliasBarEl = document.getElementById('alias-bar')!;
 const defaultModelSelect = document.getElementById(
   'default-model-select'
 ) as HTMLSelectElement;
@@ -43,6 +45,11 @@ const btnStopAll = document.getElementById('btn-stop-all')!;
 const btnNewSession = document.getElementById('btn-new-session')!;
 const btnViewFinal = document.getElementById('btn-view-final')!;
 const btnViewAll = document.getElementById('btn-view-all')!;
+
+// Guide drawer
+const btnGuide = document.getElementById('btn-guide')!;
+const guideDrawer = document.getElementById('guide-drawer')!;
+const guideAliasesEl = document.getElementById('guide-aliases')!;
 
 // Settings drawer
 const btnSettings = document.getElementById('btn-settings')!;
@@ -59,6 +66,8 @@ const setToolTimeoutSecEl = document.getElementById(
   'set-tool-timeout-sec'
 ) as HTMLInputElement;
 const aliasesEditorEl = document.getElementById('aliases-editor')!;
+const btnAddAlias = document.getElementById('btn-add-alias')!;
+const btnResetAliases = document.getElementById('btn-reset-aliases')!;
 const toolsEditorEl = document.getElementById('tools-editor')!;
 const setPreambleEnabledEl = document.getElementById(
   'set-preamble-enabled'
@@ -625,6 +634,74 @@ function isIntermediateStep(step: Step, allSteps: Step[], latestRunId: string): 
   return hasDependent;
 }
 
+function insertIntoComposer(text: string): void {
+  const cur = flowInputEl.value;
+  if (!cur.trim()) {
+    flowInputEl.value = text;
+  } else {
+    const needsSpace = !cur.endsWith(' ') && !cur.endsWith('\n');
+    flowInputEl.value = `${cur}${needsSpace ? ' ' : ''}${text}`;
+  }
+  flowInputEl.focus();
+}
+
+function renderAliasChips(aliases: RoleAlias[]): void {
+  aliasBarEl.textContent = '';
+  guideAliasesEl.textContent = '';
+
+  for (const item of aliases) {
+    // Composer quick-insert pill
+    const chip = document.createElement('button');
+    chip.type = 'button';
+    chip.className = 'alias-chip';
+    chip.title = `@${item.alias} → ${MODEL_LABELS[item.model]}${item.job ? ` (${item.job})` : ''}`;
+
+    const dot = document.createElement('span');
+    dot.className = `model-dot dot-${item.model}`;
+
+    const label = document.createElement('span');
+    label.textContent = `@${item.alias}`;
+
+    chip.append(dot, label);
+    chip.addEventListener('click', () => {
+      insertIntoComposer(`@${item.alias} `);
+    });
+    aliasBarEl.appendChild(chip);
+
+    // Guide drawer row
+    const row = document.createElement('div');
+    row.className = 'guide-alias-row';
+
+    const left = document.createElement('div');
+    left.className = 'guide-alias-info';
+
+    const gDot = document.createElement('span');
+    gDot.className = `model-dot dot-${item.model}`;
+
+    const tag = document.createElement('code');
+    tag.textContent = `@${item.alias}`;
+
+    const meta = document.createElement('span');
+    meta.className = 'guide-alias-meta';
+    meta.textContent = `${MODEL_LABELS[item.model]}${item.job ? ` · ${item.job}` : ''}`;
+
+    left.append(gDot, tag, meta);
+
+    const insBtn = document.createElement('button');
+    insBtn.type = 'button';
+    insBtn.className = 'btn btn-ghost btn-sm';
+    insBtn.textContent = 'Insert';
+    insBtn.addEventListener('click', () => {
+      insertIntoComposer(`@${item.alias} `);
+      guideDrawer.classList.add('hidden');
+      btnGuide.classList.remove('active');
+    });
+
+    row.append(left, insBtn);
+    guideAliasesEl.appendChild(row);
+  }
+}
+
 function render(snapshot: HubSnapshot): void {
   currentSnapshot = snapshot;
 
@@ -656,6 +733,7 @@ function render(snapshot: HubSnapshot): void {
   }
 
   renderModelBar(snapshot);
+  renderAliasChips(snapshot.settings.aliases);
 
   chatStreamEl.textContent = '';
   const steps = snapshot.state.steps;
@@ -664,10 +742,10 @@ function render(snapshot: HubSnapshot): void {
     empty.className = 'empty-state';
     empty.innerHTML = `
       <div class="empty-title">Orchestrate Claude, ChatGPT, Gemini &amp; Grok</div>
-      <div class="empty-sub">Run parallel prompts, pipe outputs with <code>-&gt; name</code> and <code>{name}</code>, or launch <code>/build</code>, <code>/change</code>, <code>/audit</code>.</div>
-      <pre>@claude audit this: {input} -&gt; a
-@chatgpt poke holes in {a} -&gt; b
-@claude compare {a} {b}</pre>
+      <div class="empty-sub">Run parallel prompts, pipe outputs with <code>-&gt; name</code> and <code>{name}</code>, or click <strong>?</strong> for the command guide.</div>
+      <pre>@logic audit this: {input} -&gt; a
+@create poke holes in {a} -&gt; b
+@logic compare {a} {b}</pre>
     `;
     chatStreamEl.appendChild(empty);
     return;
@@ -758,7 +836,8 @@ btnRun.addEventListener('click', async () => {
     }
     if (!currentSnapshot) return;
     flowInputEl.value = '';
-    await workflow.startChange(request, currentSnapshot);
+    const contextText = inputTextEl.value.trim() ? inputTextEl.value : undefined;
+    await workflow.startChange(request, currentSnapshot, contextText);
     return;
   }
 
@@ -798,8 +877,30 @@ btnStopAll.addEventListener('click', () => {
   void sendPanelMessage({ type: 'PANEL_STOP_ALL' });
 });
 
+// Guide drawer
+btnGuide.addEventListener('click', () => {
+  settingsDrawer.classList.add('hidden');
+  btnSettings.classList.remove('active');
+  handoffDrawer.classList.add('hidden');
+  btnHandoff.classList.remove('active');
+  guideDrawer.classList.toggle('hidden');
+  btnGuide.classList.toggle('active', !guideDrawer.classList.contains('hidden'));
+});
+
+for (const btn of Array.from(document.querySelectorAll<HTMLButtonElement>('.guide-insert-btn'))) {
+  btn.addEventListener('click', () => {
+    const snippet = btn.dataset.insert ?? '';
+    flowInputEl.value = snippet;
+    guideDrawer.classList.add('hidden');
+    btnGuide.classList.remove('active');
+    flowInputEl.focus();
+  });
+}
+
 // Handoff drawer
 btnHandoff.addEventListener('click', () => {
+  guideDrawer.classList.add('hidden');
+  btnGuide.classList.remove('active');
   settingsDrawer.classList.add('hidden');
   btnSettings.classList.remove('active');
   handoffDrawer.classList.toggle('hidden');
@@ -863,38 +964,63 @@ btnSendHandoff.addEventListener('click', () => {
 });
 
 // Settings drawer
+function createAliasRowElement(item: RoleAlias): HTMLDivElement {
+  const row = document.createElement('div');
+  row.className = 'alias-row';
+
+  const aliasInput = document.createElement('input');
+  aliasInput.type = 'text';
+  aliasInput.value = item.alias;
+  aliasInput.placeholder = 'alias';
+  aliasInput.dataset.field = 'alias';
+
+  const modelSelect = document.createElement('select');
+  modelSelect.dataset.field = 'model';
+  for (const m of MODEL_IDS) {
+    const opt = document.createElement('option');
+    opt.value = m;
+    opt.textContent = MODEL_LABELS[m];
+    if (m === item.model) opt.selected = true;
+    modelSelect.appendChild(opt);
+  }
+
+  const jobInput = document.createElement('input');
+  jobInput.type = 'text';
+  jobInput.value = item.job;
+  jobInput.placeholder = 'role / job description';
+  jobInput.dataset.field = 'job';
+
+  const removeBtn = document.createElement('button');
+  removeBtn.type = 'button';
+  removeBtn.className = 'icon-btn icon-btn-xs alias-remove-btn';
+  removeBtn.title = 'Remove alias';
+  removeBtn.setAttribute('aria-label', 'Remove alias');
+  removeBtn.innerHTML =
+    '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>';
+  removeBtn.addEventListener('click', () => {
+    row.remove();
+  });
+
+  row.append(aliasInput, modelSelect, jobInput, removeBtn);
+  return row;
+}
+
 function renderAliasesEditor(aliases: RoleAlias[]): void {
   aliasesEditorEl.textContent = '';
   for (const item of aliases) {
-    const row = document.createElement('div');
-    row.className = 'alias-row';
-
-    const aliasInput = document.createElement('input');
-    aliasInput.type = 'text';
-    aliasInput.value = item.alias;
-    aliasInput.placeholder = 'alias';
-    aliasInput.dataset.field = 'alias';
-
-    const modelSelect = document.createElement('select');
-    modelSelect.dataset.field = 'model';
-    for (const m of MODEL_IDS) {
-      const opt = document.createElement('option');
-      opt.value = m;
-      opt.textContent = MODEL_LABELS[m];
-      if (m === item.model) opt.selected = true;
-      modelSelect.appendChild(opt);
-    }
-
-    const jobInput = document.createElement('input');
-    jobInput.type = 'text';
-    jobInput.value = item.job;
-    jobInput.placeholder = 'job description';
-    jobInput.dataset.field = 'job';
-
-    row.append(aliasInput, modelSelect, jobInput);
-    aliasesEditorEl.appendChild(row);
+    aliasesEditorEl.appendChild(createAliasRowElement(item));
   }
 }
+
+btnAddAlias.addEventListener('click', () => {
+  const row = createAliasRowElement({ alias: '', model: 'claude', job: '' });
+  aliasesEditorEl.appendChild(row);
+  row.querySelector<HTMLInputElement>('[data-field="alias"]')?.focus();
+});
+
+btnResetAliases.addEventListener('click', () => {
+  renderAliasesEditor(DEFAULT_ROLE_ALIASES);
+});
 
 function renderToolsEditor(availableTools: ToolAvailabilityConfig): void {
   toolsEditorEl.textContent = '';
@@ -917,6 +1043,8 @@ function renderToolsEditor(availableTools: ToolAvailabilityConfig): void {
 }
 
 function openSettingsDrawer(): void {
+  guideDrawer.classList.add('hidden');
+  btnGuide.classList.remove('active');
   handoffDrawer.classList.add('hidden');
   btnHandoff.classList.remove('active');
   settingsDrawer.classList.toggle('hidden');

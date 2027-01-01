@@ -4,6 +4,8 @@ import {
   appendReportFooter,
   buildBlindRankingPrompt,
   buildChangeDraftPrompt,
+  buildChangeFinalizePrompt,
+  buildFinalizeTaskPrompt,
   buildSinglePassReviewPrompt,
   checkReportFreshness,
   createBuildWorkflow,
@@ -118,5 +120,15 @@ describe('Milestone 7: /build and /change workflows', () => {
     expect(deltaPrompt).toContain('DELTA-ONLY');
     expect(deltaPrompt).toContain('task-001.md');
     expect(deltaPrompt).toContain('Implemented base UI');
+  });
+
+  it('instructs Claude to output clean Antigravity copy-paste prompts on finalize', () => {
+    const buildFinal = buildFinalizeTaskPrompt('# Draft', { chatgpt: 'LGTM' });
+    expect(buildFinal).toContain('Antigravity');
+    expect(buildFinal).toContain('LGTM');
+
+    const changeFinal = buildChangeFinalizePrompt('# Delta', 'gemini', 'Add edge test');
+    expect(changeFinal).toContain('Antigravity');
+    expect(changeFinal).toContain('Add edge test');
   });
 });
