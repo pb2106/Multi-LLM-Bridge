@@ -21,6 +21,7 @@ import {
 } from '../core/index.js';
 import {
   getProjectFolderStatus,
+  loadFallbackAgentFiles,
   pickProjectFolder,
   ProjectFolderStatus,
   readAgentDirectory,
@@ -38,6 +39,7 @@ type ActiveWorkflow =
 export class WorkflowController {
   private active: ActiveWorkflow = null;
   private folderStatus: ProjectFolderStatus = {
+    supported: true,
     selected: false,
     name: null,
     hasPermission: false,
@@ -95,7 +97,9 @@ export class WorkflowController {
     this.folderStatus = await getProjectFolderStatus();
     if (!this.folderStatus.selected || !this.folderStatus.hasPermission) {
       this.showError(
-        'Select a project folder (or re-grant folder access) before running /change so we can read .agent/task-NNN.md and .agent/report.md.'
+        this.folderStatus.supported
+          ? 'Select a project folder (or re-grant folder access) before running /change so we can read .agent/task-NNN.md and .agent/report.md.'
+          : 'Click "Load .agent Folder" first so /change can read your existing .agent/task-NNN.md and .agent/report.md.'
       );
       this.renderFolderBar();
       return;
@@ -377,7 +381,11 @@ export class WorkflowController {
 
     const label = document.createElement('span');
     label.className = 'folder-label';
-    if (!this.folderStatus.selected) {
+    if (!this.folderStatus.supported) {
+      label.textContent = this.folderStatus.selected
+        ? `Folder (fallback): ${this.folderStatus.name}`
+        : 'Folder: Download/Upload mode';
+    } else if (!this.folderStatus.selected) {
       label.textContent = 'Project folder: none selected';
     } else if (this.folderStatus.hasPermission) {
       label.textContent = `Project folder: ${this.folderStatus.name}`;
@@ -387,6 +395,26 @@ export class WorkflowController {
 
     const actions = document.createElement('div');
     actions.className = 'folder-actions';
+
+    if (!this.folderStatus.supported) {
+      const uploadLabel = document.createElement('label');
+      uploadLabel.className = 'btn btn-secondary btn-sm file-label';
+      uploadLabel.textContent = 'Load .agent Folder';
+      const input = document.createElement('input');
+      input.type = 'file';
+      input.hidden = true;
+      input.multiple = true;
+      input.setAttribute('webkitdirectory', '');
+      input.addEventListener('change', async () => {
+        if (!input.files || input.files.length === 0) return;
+        this.folderStatus = await loadFallbackAgentFiles(input.files);
+        this.renderFolderBar();
+      });
+      uploadLabel.appendChild(input);
+      actions.appendChild(uploadLabel);
+      this.folderBarEl.append(label, actions);
+      return;
+    }
 
     if (this.folderStatus.selected && !this.folderStatus.hasPermission) {
       const regrantBtn = document.createElement('button');
