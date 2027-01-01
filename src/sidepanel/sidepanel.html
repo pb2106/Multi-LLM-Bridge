@@ -258,12 +258,11 @@
       <footer class="composer-shell">
         <div id="validation-errors" class="callout callout-error hidden" role="alert"></div>
 
-        <div class="preset-bar" aria-label="Presets">
-          <button type="button" class="preset-chip" data-preset="/build " title="Multi-model proposals → blind peer ranking → Claude generates the final Antigravity prompt">/build</button>
-          <button type="button" class="preset-chip" data-preset="/change " title="Claude + reviewer draft a delta-only Antigravity prompt from your last build &amp; {input}">/change</button>
-          <button type="button" class="preset-chip" data-preset="/audit " title="4 parallel critiques merged by Claude into a prioritized action list">/audit</button>
-          <button type="button" class="preset-chip" data-preset="/brainstorm " title="ChatGPT ideas + Gemini facts → Grok roast → Claude synthesis">/brainstorm</button>
-          <button type="button" class="preset-chip" data-preset="/flow " title="Convert plain English into reviewable flow lines">/flow</button>
+        <div class="mode-bar" role="group" aria-label="Orchestration mode">
+          <button type="button" class="mode-tab" data-mode="chat" title="Single-model chat (uses your default model)">Chat</button>
+          <button type="button" class="mode-tab active" data-mode="council" title="All AIs answer in parallel → Claude synthesizes one clean answer">Council</button>
+          <button type="button" class="mode-tab" data-mode="team" title="Claude divides the work → 1-click approve → parallel execution → team discussion → final answer">Team</button>
+          <button type="button" class="mode-tab" data-mode="build" title="Blind proposals → peer ranking → Claude writes your final Antigravity prompt">Build</button>
         </div>
 
         <div id="alias-bar" class="alias-bar" aria-label="Role aliases"></div>
@@ -293,7 +292,7 @@
             id="flow-input"
             class="flow-textarea"
             rows="3"
-            placeholder="Ask anything, or write a flow (@claude … -> a)"
+            placeholder="Ask a question — Claude, ChatGPT &amp; Gemini answer in parallel, then Claude merges one final answer…"
           ></textarea>
 
           <div class="composer-toolbar">
@@ -313,7 +312,7 @@
                 <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><polyline points="16 18 22 12 16 6"/><polyline points="8 6 2 12 8 18"/></svg>
               </button>
 
-              <select id="default-model-select" class="model-select" title="Default model for normal chat">
+              <select id="default-model-select" class="model-select" title="Default model for Chat mode">
                 <option value="chatgpt" selected>ChatGPT</option>
                 <option value="claude">Claude</option>
                 <option value="gemini">Gemini</option>
@@ -321,7 +320,7 @@
               </select>
             </div>
 
-            <button id="btn-run" class="send-btn" type="button" title="Run (Ctrl/Cmd + Enter)" aria-label="Run">
+            <button id="btn-run" class="send-btn" type="button" title="Send (Enter — Shift+Enter for new line)" aria-label="Send">
               <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><line x1="12" y1="19" x2="12" y2="5"/><polyline points="5 12 12 5 19 12"/></svg>
             </button>
           </div>

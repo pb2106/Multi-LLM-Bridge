@@ -11,10 +11,14 @@ import {
   PanelRequest,
 } from '../background/messages.js';
 import {
+  COMPOSER_MODE_PLACEHOLDERS,
+  ComposerMode,
   DEFAULT_ROLE_ALIASES,
+  expandCouncilMode,
   expandPresetCommand,
   extractDraftFlowForReview,
   formatHandoffBrief,
+  getActiveTeamModels,
   MODEL_IDS,
   MODEL_LABELS,
   ModelId,
@@ -805,10 +809,7 @@ function render(snapshot: HubSnapshot): void {
     empty.className = 'empty-state';
     empty.innerHTML = `
       <div class="empty-title">Orchestrate Claude, ChatGPT, Gemini &amp; Grok</div>
-      <div class="empty-sub">Run parallel prompts, pipe outputs with <code>-&gt; name</code> and <code>{name}</code>, or click <strong>?</strong> for the command guide.</div>
-      <pre>@logic audit this: {input} -&gt; a
-@create poke holes in {a} -&gt; b
-@logic compare {a} {b}</pre>
+      <div class="empty-sub">Pick <strong>Council</strong> (parallel + synthesis), <strong>Team</strong> (AI work split + discussion), or <strong>Build</strong> below and type in plain English — no syntax required.</div>
     `;
     chatStreamEl.appendChild(empty);
     return;
@@ -863,19 +864,55 @@ const workflow = new WorkflowController(
 
 // ---- Event Listeners ----
 
-// Preset chips
-for (const btn of Array.from(document.querySelectorAll<HTMLButtonElement>('.preset-chip'))) {
-  btn.addEventListener('click', () => {
-    const preset = btn.dataset.preset ?? '';
-    flowInputEl.value = preset;
-    flowInputEl.focus();
+// 1-click Orchestration Modes (Chat | Council | Team | Build)
+const MODE_STORAGE_KEY = 'bridge_composer_mode';
+let activeMode: ComposerMode = (() => {
+  try {
+    const saved = localStorage.getItem(MODE_STORAGE_KEY) as ComposerMode | null;
+    if (saved && saved in COMPOSER_MODE_PLACEHOLDERS) return saved;
+  } catch {
+    // Ignore storage access errors
+  }
+  return 'council';
+})();
+
+const modeTabs = Array.from(document.querySelectorAll<HTMLButtonElement>('.mode-tab'));
+
+function setActiveMode(mode: ComposerMode): void {
+  activeMode = mode;
+  for (const tab of modeTabs) {
+    tab.classList.toggle('active', tab.dataset.mode === mode);
+  }
+  flowInputEl.placeholder = COMPOSER_MODE_PLACEHOLDERS[mode];
+  try {
+    localStorage.setItem(MODE_STORAGE_KEY, mode);
+  } catch {
+    // Ignore storage access errors
+  }
+}
+
+setActiveMode(activeMode);
+
+for (const tab of modeTabs) {
+  tab.addEventListener('click', () => {
+    const m = tab.dataset.mode as ComposerMode | undefined;
+    if (m && m in COMPOSER_MODE_PLACEHOLDERS) {
+      setActiveMode(m);
+      flowInputEl.focus();
+    }
   });
+}
+
+function hasExplicitFlowSyntax(text: string): boolean {
+  return /(?:^|\s)@[a-zA-Z][\w-]*/m.test(text) || /\s->\s*[a-zA-Z_][\w-]*/.test(text);
 }
 
 btnRun.addEventListener('click', async () => {
   const rawInput = flowInputEl.value.trim();
   if (!rawInput) return;
   showValidationErrors([]);
+
+  const contextText = inputTextEl.value.trim() ? inputTextEl.value : undefined;
 
   // Explicit /build <request> (never auto-detected)
   if (rawInput.startsWith('/build')) {
@@ -899,13 +936,36 @@ btnRun.addEventListener('click', async () => {
     }
     if (!currentSnapshot) return;
     flowInputEl.value = '';
-    const contextText = inputTextEl.value.trim() ? inputTextEl.value : undefined;
     await workflow.startChange(request, currentSnapshot, contextText);
     return;
   }
 
   const preset = expandPresetCommand(rawInput);
-  const flowText = preset ? preset.flowText : rawInput;
+  let flowText: string;
+
+  if (preset) {
+    flowText = preset.flowText;
+  } else if (hasExplicitFlowSyntax(rawInput)) {
+    // Power user typed explicit @model / -> name flow syntax
+    flowText = rawInput;
+  } else if (activeMode === 'team') {
+    if (!currentSnapshot) return;
+    flowInputEl.value = '';
+    await workflow.startTeam(rawInput, currentSnapshot, contextText);
+    return;
+  } else if (activeMode === 'build') {
+    if (!currentSnapshot) return;
+    flowInputEl.value = '';
+    await workflow.startBuild(rawInput, currentSnapshot);
+    return;
+  } else if (activeMode === 'council') {
+    const participants = getActiveTeamModels(
+      currentSnapshot?.settings.grokFallbackToChatGPT ?? true
+    );
+    flowText = expandCouncilMode(rawInput, participants, Boolean(contextText));
+  } else {
+    flowText = rawInput;
+  }
 
   const res = await sendPanelMessage<
     | { ok: true; snapshot: HubSnapshot }
@@ -913,7 +973,7 @@ btnRun.addEventListener('click', async () => {
   >({
     type: 'PANEL_RUN_FLOW',
     flowText,
-    inputText: inputTextEl.value.trim() ? inputTextEl.value : undefined,
+    inputText: contextText,
   });
 
   if (!res.ok) {
@@ -930,7 +990,7 @@ btnRun.addEventListener('click', async () => {
 });
 
 flowInputEl.addEventListener('keydown', (e) => {
-  if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {
+  if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) {
     e.preventDefault();
     btnRun.click();
   }

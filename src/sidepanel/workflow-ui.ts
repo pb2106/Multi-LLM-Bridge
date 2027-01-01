@@ -9,13 +9,21 @@ import {
   buildFinalizeTaskPrompt,
   buildProposalPrompt,
   buildSinglePassReviewPrompt,
+  buildTeamDiscussionPrompt,
+  buildTeamExecutionPrompt,
+  buildTeamPlanPrompt,
+  buildTeamSynthesisPrompt,
   BuildWorkflowState,
   ChangeWorkflowState,
   createBuildWorkflow,
+  createTeamWorkflow,
+  getActiveTeamModels,
   MODEL_IDS,
   MODEL_LABELS,
   ModelId,
+  parseTeamPlan,
   Step,
+  TeamWorkflowState,
 } from '../core/index.js';
 
 const WORKFLOW_STORAGE_KEY = 'bridge_active_workflow';
@@ -24,6 +32,7 @@ const LAST_PROMPT_STORAGE_KEY = 'bridge_last_antigravity_prompt';
 type ActiveWorkflow =
   | { kind: 'build'; state: BuildWorkflowState }
   | { kind: 'change'; state: ChangeWorkflowState }
+  | { kind: 'team'; state: TeamWorkflowState }
   | null;
 
 export class WorkflowController {
@@ -71,6 +80,34 @@ export class WorkflowController {
   public async reset(): Promise<void> {
     this.active = null;
     this.approvalDraft = '';
+    await this.persist();
+    this.renderWorkflowPanel();
+  }
+
+  public async startTeam(
+    goal: string,
+    snapshot: HubSnapshot,
+    contextText?: string
+  ): Promise<void> {
+    const participants = getActiveTeamModels(
+      snapshot.settings.grokFallbackToChatGPT ?? true
+    );
+    const state = createTeamWorkflow(goal, participants, contextText);
+    this.active = { kind: 'team', state };
+    await this.persist();
+
+    const planPrompt = buildTeamPlanPrompt(
+      state.goal,
+      state.participants,
+      state.contextText
+    );
+    const res = await this.sendMessage<{ ok: boolean; stepIds?: string[] }>({
+      type: 'PANEL_RUN_DIRECT_STEPS',
+      steps: [{ model: state.lead, prompt: planPrompt }],
+    });
+    if (res.ok && res.stepIds) {
+      state.planStepId = res.stepIds[0];
+    }
     await this.persist();
     this.renderWorkflowPanel();
   }
@@ -136,7 +173,7 @@ export class WorkflowController {
 
   /**
    * Called whenever a new HubSnapshot arrives from the background service worker.
-   * Automatically advances completed /build or /change stages.
+   * Automatically advances completed /build, /change, or Team stages.
    */
   public async onSnapshot(snapshot: HubSnapshot): Promise<void> {
     if (!this.active || this.advancing) {
@@ -152,8 +189,10 @@ export class WorkflowController {
 
       if (this.active.kind === 'build') {
         await this.advanceBuild(this.active.state, stepsById);
-      } else {
+      } else if (this.active.kind === 'change') {
         await this.advanceChange(this.active.state, stepsById);
+      } else {
+        await this.advanceTeam(this.active.state, stepsById);
       }
     } finally {
       this.advancing = false;
@@ -383,6 +422,108 @@ export class WorkflowController {
   }
 
 
+  private async advanceTeam(
+    state: TeamWorkflowState,
+    stepsById: Map<string, Step>
+  ): Promise<void> {
+    if (state.stage === 'planning' && state.planStepId) {
+      const s = stepsById.get(state.planStepId);
+      if (!s || (s.status !== 'done' && s.status !== 'skipped')) return;
+      const planText = s.status === 'done' ? (s.editedReply ?? s.reply ?? '') : '';
+      state.assignments = parseTeamPlan(planText, state.participants, state.goal);
+      state.stage = 'plan_approval';
+      await this.persist();
+      return;
+    }
+
+    if (state.stage === 'executing') {
+      const ids = state.assignments.map((a) => state.executionStepIds[a.model]);
+      if (ids.length === 0 || ids.some((id) => !id)) return;
+      const finished = ids.every((id) => {
+        const st = stepsById.get(id!)?.status;
+        return st === 'done' || st === 'skipped';
+      });
+      if (!finished) return;
+
+      for (const a of state.assignments) {
+        const s = stepsById.get(state.executionStepIds[a.model]!);
+        if (s?.status === 'done') {
+          state.workOutputs[a.model] = s.editedReply ?? s.reply ?? '';
+        }
+      }
+
+      const completedModels = state.assignments
+        .map((a) => a.model)
+        .filter((m) => Boolean(state.workOutputs[m]?.trim()));
+
+      if (completedModels.length <= 1) {
+        // Skip discussion if only 1 model produced work — go straight to done
+        state.finalText = completedModels[0] ? state.workOutputs[completedModels[0]] : '';
+        state.stage = 'done';
+        await this.persist();
+        return;
+      }
+
+      state.stage = 'discussing';
+      const discussSteps = completedModels.map((model) => ({
+        model,
+        prompt: buildTeamDiscussionPrompt(state.goal, model, state.workOutputs),
+      }));
+      const res = await this.sendMessage<{ ok: boolean; stepIds?: string[] }>({
+        type: 'PANEL_RUN_DIRECT_STEPS',
+        steps: discussSteps,
+      });
+      if (res.ok && res.stepIds) {
+        completedModels.forEach((m, idx) => {
+          state.discussionStepIds[m] = res.stepIds![idx];
+        });
+      }
+      await this.persist();
+      return;
+    }
+
+    if (state.stage === 'discussing') {
+      const models = Object.keys(state.discussionStepIds) as ModelId[];
+      if (models.length === 0) return;
+      const finished = models.every((m) => {
+        const st = stepsById.get(state.discussionStepIds[m]!)?.status;
+        return st === 'done' || st === 'skipped';
+      });
+      if (!finished) return;
+
+      for (const m of models) {
+        const s = stepsById.get(state.discussionStepIds[m]!);
+        if (s?.status === 'done') {
+          state.discussionOutputs[m] = s.editedReply ?? s.reply ?? '';
+        }
+      }
+
+      state.stage = 'synthesizing';
+      const synthPrompt = buildTeamSynthesisPrompt(
+        state.goal,
+        state.workOutputs,
+        state.discussionOutputs
+      );
+      const res = await this.sendMessage<{ ok: boolean; stepIds?: string[] }>({
+        type: 'PANEL_RUN_DIRECT_STEPS',
+        steps: [{ model: state.lead, prompt: synthPrompt }],
+      });
+      if (res.ok && res.stepIds) {
+        state.synthesisStepId = res.stepIds[0];
+      }
+      await this.persist();
+      return;
+    }
+
+    if (state.stage === 'synthesizing' && state.synthesisStepId) {
+      const s = stepsById.get(state.synthesisStepId);
+      if (!s || s.status !== 'done') return;
+      state.finalText = s.editedReply ?? s.reply ?? '';
+      state.stage = 'done';
+      await this.persist();
+    }
+  }
+
   public renderWorkflowPanel(): void {
     if (!this.active) {
       this.workflowPanelEl.classList.add('hidden');
@@ -396,10 +537,21 @@ export class WorkflowController {
     const header = document.createElement('div');
     header.className = 'wf-header';
     const title = document.createElement('strong');
-    title.textContent =
-      this.active.kind === 'build'
-        ? `/build — Stage: ${this.active.state.stage}`
-        : `/change — Stage: ${this.active.state.stage}`;
+    if (this.active.kind === 'build') {
+      title.textContent = `/build — ${this.active.state.stage}`;
+    } else if (this.active.kind === 'change') {
+      title.textContent = `/change — ${this.active.state.stage}`;
+    } else {
+      const stageLabels: Record<TeamWorkflowState['stage'], string> = {
+        planning: 'Planning work split…',
+        plan_approval: 'Approve Work Split',
+        executing: 'Team working in parallel…',
+        discussing: 'Team discussing & critiquing…',
+        synthesizing: 'Claude synthesizing final answer…',
+        done: 'Complete',
+      };
+      title.textContent = `Team — ${stageLabels[this.active.state.stage]}`;
+    }
 
     const cancelBtn = document.createElement('button');
     cancelBtn.type = 'button';
@@ -413,9 +565,119 @@ export class WorkflowController {
 
     if (this.active.kind === 'build') {
       this.renderBuildBody(this.active.state);
-    } else {
+    } else if (this.active.kind === 'change') {
       this.renderChangeBody(this.active.state);
+    } else {
+      this.renderTeamBody(this.active.state);
     }
+  }
+
+  private renderTeamBody(state: TeamWorkflowState): void {
+    if (state.stage === 'plan_approval') {
+      const note = document.createElement('p');
+      note.className = 'wf-note';
+      note.textContent =
+        'Claude divided the work below. Edit any task if you want, then click Approve & Run Team.';
+      this.workflowPanelEl.appendChild(note);
+
+      const list = document.createElement('div');
+      list.className = 'team-plan-list';
+
+      const taskInputs: Array<{ model: ModelId; role: string; input: HTMLInputElement }> = [];
+      for (const a of state.assignments) {
+        const row = document.createElement('div');
+        row.className = 'team-plan-row';
+
+        const meta = document.createElement('div');
+        meta.className = 'team-plan-meta';
+
+        const dot = document.createElement('span');
+        dot.className = `model-dot dot-${a.model}`;
+
+        const name = document.createElement('strong');
+        name.textContent = MODEL_LABELS[a.model];
+
+        const role = document.createElement('span');
+        role.className = 'team-plan-role';
+        role.textContent = a.role;
+
+        meta.append(dot, name, role);
+
+        const taskInput = document.createElement('input');
+        taskInput.type = 'text';
+        taskInput.className = 'team-plan-input';
+        taskInput.value = a.task;
+
+        taskInputs.push({ model: a.model, role: a.role, input: taskInput });
+        row.append(meta, taskInput);
+        list.appendChild(row);
+      }
+
+      const actions = document.createElement('div');
+      actions.className = 'pause-actions';
+
+      const runBtn = document.createElement('button');
+      runBtn.type = 'button';
+      runBtn.className = 'btn btn-primary btn-sm';
+      runBtn.textContent = 'Approve & Run Team';
+      runBtn.addEventListener('click', async () => {
+        state.assignments = taskInputs
+          .map((t) => ({
+            model: t.model,
+            role: t.role,
+            task: t.input.value.trim(),
+          }))
+          .filter((t) => Boolean(t.task));
+
+        if (state.assignments.length === 0) return;
+        state.stage = 'executing';
+        const execSteps = state.assignments.map((a) => ({
+          model: a.model,
+          prompt: buildTeamExecutionPrompt(
+            state.goal,
+            a,
+            state.assignments,
+            state.contextText
+          ),
+        }));
+        const res = await this.sendMessage<{ ok: boolean; stepIds?: string[] }>({
+          type: 'PANEL_RUN_DIRECT_STEPS',
+          steps: execSteps,
+        });
+        if (res.ok && res.stepIds) {
+          state.assignments.forEach((a, idx) => {
+            state.executionStepIds[a.model] = res.stepIds![idx];
+          });
+        }
+        await this.persist();
+        this.renderWorkflowPanel();
+      });
+
+      actions.appendChild(runBtn);
+      this.workflowPanelEl.append(list, actions);
+      return;
+    }
+
+    if (state.stage === 'done') {
+      const p = document.createElement('p');
+      p.className = 'wf-done';
+      p.textContent =
+        'Team finished! Final synthesized answer is shown below (switch to All in the top bar to inspect individual work & discussion).';
+      this.workflowPanelEl.appendChild(p);
+      return;
+    }
+
+    const status = document.createElement('p');
+    status.className = 'wf-note';
+    status.textContent =
+      state.stage === 'planning'
+        ? 'Claude is dividing the goal across the team…'
+        : state.stage === 'executing'
+          ? 'Teammates are working on their assigned parts in parallel…'
+          : state.stage === 'discussing'
+            ? 'Teammates are reviewing and critiquing each other’s work…'
+            : 'Claude is combining the work and discussion into your final answer…';
+    this.workflowPanelEl.appendChild(status);
   }
 
   private renderBuildBody(state: BuildWorkflowState): void {

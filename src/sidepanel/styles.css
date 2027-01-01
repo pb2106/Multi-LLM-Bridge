@@ -1183,28 +1183,84 @@ body {
   flex-shrink: 0;
 }
 
-.preset-bar {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 4px;
+.mode-bar {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 3px;
+  padding: 3px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
 }
 
-.preset-chip {
+.mode-tab {
   background: transparent;
   color: var(--text-muted);
-  border: 1px solid var(--border);
-  border-radius: 999px;
-  padding: 2px 8px;
-  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-  font-size: 11px;
+  border: 1px solid transparent;
+  border-radius: var(--radius-sm);
+  padding: 5px 6px;
+  font-family: inherit;
+  font-size: 11.5px;
+  font-weight: 500;
   cursor: pointer;
-  transition: color var(--ease), border-color var(--ease), background var(--ease);
+  transition: color var(--ease), background var(--ease), border-color var(--ease);
 }
 
-.preset-chip:hover {
+.mode-tab:hover {
   color: var(--text);
-  border-color: var(--border-strong);
+}
+
+.mode-tab.active {
+  background: var(--accent);
+  color: var(--accent-ink);
+  font-weight: 600;
+}
+
+/* ---- Team Work Split Approval Card ---- */
+.team-plan-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.team-plan-row {
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  padding: 7px 9px;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.team-plan-meta {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11.5px;
+  color: var(--text);
+}
+
+.team-plan-role {
+  font-size: 11px;
+  color: var(--text-muted);
+  margin-left: auto;
+}
+
+.team-plan-input {
+  width: 100%;
   background: var(--surface);
+  color: var(--text);
+  border: 1px solid var(--border);
+  border-radius: 5px;
+  padding: 5px 8px;
+  font-family: inherit;
+  font-size: 11.5px;
+}
+
+.team-plan-input:focus {
+  outline: none;
+  border-color: var(--border-strong);
 }
 
 .alias-bar {
