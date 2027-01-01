@@ -6,7 +6,7 @@
   "description": "Personal Chrome Extension (MV3) to orchestrate Claude, ChatGPT, Gemini, and Grok via logged-in web chats.",
   "scripts": {
     "dev": "vite",
-    "build": "tsc --noEmit && vite build",
+    "build": "tsc --noEmit && node scripts/build-extension.mjs",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "test:watch": "vitest"

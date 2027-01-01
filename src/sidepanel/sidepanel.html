@@ -1,0 +1,85 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Multi-LLM Bridge</title>
+    <link rel="stylesheet" href="./styles.css" />
+  </head>
+  <body>
+    <div id="app" class="app">
+      <header class="topbar">
+        <div class="brand">
+          <img src="./icons/icon-48.png" alt="Multi-LLM Bridge" class="brand-icon" />
+          <div>
+            <h1 class="brand-title">Multi-LLM Bridge</h1>
+            <span id="mode-badge" class="mode-badge">Fill-only mode</span>
+          </div>
+        </div>
+        <div class="topbar-actions">
+          <button id="btn-new-session" class="btn btn-secondary" title="Start a fresh session">
+            New Session
+          </button>
+          <button id="btn-stop-all" class="btn btn-danger" title="Stop all running steps">
+            Stop All
+          </button>
+        </div>
+      </header>
+
+      <section id="model-bar" class="model-bar" aria-label="Model tabs"></section>
+
+      <main id="chat-stream" class="chat-stream" aria-live="polite"></main>
+
+      <section class="composer">
+        <div id="validation-errors" class="error-box hidden" role="alert"></div>
+
+        <details id="input-details" class="input-details">
+          <summary>
+            Attach <code>{input}</code>
+            <span id="input-indicator" class="input-indicator"></span>
+          </summary>
+          <div class="input-attach-body">
+            <textarea
+              id="input-text"
+              rows="3"
+              placeholder="Paste text for {input} or load a local text file..."
+            ></textarea>
+            <div class="input-attach-actions">
+              <label class="btn btn-secondary btn-sm file-label">
+                Load File
+                <input id="input-file" type="file" hidden />
+              </label>
+              <button id="btn-clear-input" class="btn btn-ghost btn-sm" type="button">
+                Clear
+              </button>
+            </div>
+          </div>
+        </details>
+
+        <textarea
+          id="flow-input"
+          class="flow-textarea"
+          rows="4"
+          placeholder="@claude audit this: {input} -> a&#10;Or type normal chat..."
+        ></textarea>
+
+        <div class="composer-footer">
+          <label class="default-model-label">
+            Default:
+            <select id="default-model-select">
+              <option value="claude">Claude (@logic)</option>
+              <option value="chatgpt">ChatGPT (@create)</option>
+              <option value="gemini">Gemini (@research)</option>
+              <option value="grok">Grok (@roast)</option>
+            </select>
+          </label>
+          <button id="btn-run" class="btn btn-primary" type="button">
+            Run Flow
+          </button>
+        </div>
+      </section>
+    </div>
+
+    <script type="module" src="./main.ts"></script>
+  </body>
+</html>

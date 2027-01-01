@@ -1,0 +1,142 @@
+import { AdapterErrorResult } from '../core/types.js';
+
+export function queryFirst<T extends Element = HTMLElement>(
+  selectors: readonly string[],
+  root: ParentNode = document
+): T | null {
+  for (const selector of selectors) {
+    try {
+      const el = root.querySelector<T>(selector);
+      if (el) return el;
+    } catch {
+      // Ignore invalid selector syntax
+    }
+  }
+  return null;
+}
+
+export function queryAllFirst<T extends Element = HTMLElement>(
+  selectors: readonly string[],
+  root: ParentNode = document
+): T[] {
+  for (const selector of selectors) {
+    try {
+      const list = Array.from(root.querySelectorAll<T>(selector));
+      if (list.length > 0) return list;
+    } catch {
+      // Ignore invalid selector syntax
+    }
+  }
+  return [];
+}
+
+export function isVisible(el: Element | null): boolean {
+  if (!el) return false;
+  if (el instanceof HTMLElement) {
+    if (el.hidden) return false;
+    const style = window.getComputedStyle(el);
+    if (style.display === 'none' || style.visibility === 'hidden' || style.opacity === '0') {
+      return false;
+    }
+    const rect = el.getBoundingClientRect();
+    return rect.width > 0 && rect.height > 0;
+  }
+  return true;
+}
+
+/**
+ * Fills a ProseMirror / TipTap / contenteditable editor cleanly so framework state updates
+ * and the site's Send button becomes enabled.
+ */
+export function fillContentEditable(el: HTMLElement, text: string): boolean {
+  el.focus();
+
+  // Select existing content
+  const selection = window.getSelection();
+  if (selection) {
+    const range = document.createRange();
+    range.selectNodeContents(el);
+    selection.removeAllRanges();
+    selection.addRange(range);
+  }
+
+  // Try execCommand('insertText') first — ProseMirror & TipTap handle this natively
+  let inserted = false;
+  try {
+    inserted = document.execCommand('insertText', false, text);
+  } catch {
+    inserted = false;
+  }
+
+  // Fallback: replace paragraphs directly and dispatch InputEvent
+  if (!inserted || !(el.textContent ?? '').includes(text.slice(0, Math.min(20, text.length)))) {
+    el.textContent = '';
+    const lines = text.split('\n');
+    for (const line of lines) {
+      const p = document.createElement('p');
+      if (line.length === 0) {
+        p.appendChild(document.createElement('br'));
+      } else {
+        p.textContent = line;
+      }
+      el.appendChild(p);
+    }
+    el.dispatchEvent(
+      new InputEvent('input', {
+        bubbles: true,
+        cancelable: true,
+        inputType: 'insertText',
+        data: text,
+      })
+    );
+  }
+
+  return (el.textContent ?? '').trim().length > 0;
+}
+
+const RATE_LIMIT_PATTERNS = [
+  /usage limit/i,
+  /message limit/i,
+  /rate limit/i,
+  /too many requests/i,
+  /limit reached/i,
+  /try again later/i,
+  /capacity constraints/i,
+  /hit your limit/i,
+];
+
+const CAPTCHA_PATTERNS = [
+  /verify you are human/i,
+  /cloudflare/i,
+  /captcha/i,
+  /security check/i,
+];
+
+const LOGIN_PATTERNS = [
+  /log in/i,
+  /sign in/i,
+  /continue with google/i,
+  /session expired/i,
+];
+
+export function classifyErrorText(text: string): AdapterErrorResult | null {
+  const cleaned = text.trim();
+  if (!cleaned) return null;
+
+  for (const re of RATE_LIMIT_PATTERNS) {
+    if (re.test(cleaned)) {
+      return { reason: 'rate_limit', message: cleaned };
+    }
+  }
+  for (const re of CAPTCHA_PATTERNS) {
+    if (re.test(cleaned)) {
+      return { reason: 'captcha', message: cleaned };
+    }
+  }
+  for (const re of LOGIN_PATTERNS) {
+    if (re.test(cleaned)) {
+      return { reason: 'login_required', message: cleaned };
+    }
+  }
+  return null;
+}
