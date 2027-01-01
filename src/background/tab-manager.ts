@@ -63,8 +63,20 @@ export class TabManager {
     }
 
     const { match } = MODEL_SITE_URLS[model];
-    const matches = await chrome.tabs.query({ url: match });
-    const chosen = matches[0];
+    const currentWinTabs = await chrome.tabs.query({
+      url: match,
+      currentWindow: true,
+    });
+    const allTabs =
+      currentWinTabs.length > 0
+        ? currentWinTabs
+        : await chrome.tabs.query({ url: match });
+
+    const chosen =
+      allTabs.find((t) => t.active && !t.discarded) ??
+      allTabs.find((t) => !t.discarded) ??
+      allTabs[0];
+
     if (chosen && chosen.id !== undefined) {
       this.boundTabs.set(model, chosen.id);
       return chosen;
