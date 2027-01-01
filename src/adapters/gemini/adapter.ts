@@ -125,10 +125,13 @@ export class GeminiAdapter implements SiteAdapter {
   public async send(): Promise<
     { ok: true } | { ok: false; error: AdapterErrorResult }
   > {
-    let btn = queryFirst<HTMLButtonElement>(GEMINI_SELECTORS.sendButton);
-    if (!btn) {
-      await new Promise((r) => setTimeout(r, 150));
+    let btn: HTMLButtonElement | null = null;
+    for (let i = 0; i < 8; i++) {
       btn = queryFirst<HTMLButtonElement>(GEMINI_SELECTORS.sendButton);
+      if (btn && !btn.disabled && btn.getAttribute('aria-disabled') !== 'true') {
+        break;
+      }
+      await new Promise((r) => setTimeout(r, 100));
     }
 
     if (!btn) {
@@ -139,10 +142,6 @@ export class GeminiAdapter implements SiteAdapter {
           message: 'Could not find Gemini Send button.',
         },
       };
-    }
-
-    if (btn.disabled || btn.getAttribute('aria-disabled') === 'true') {
-      await new Promise((r) => setTimeout(r, 150));
     }
 
     if (btn.disabled || btn.getAttribute('aria-disabled') === 'true') {

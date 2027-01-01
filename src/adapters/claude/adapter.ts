@@ -120,7 +120,13 @@ export class ClaudeAdapter implements SiteAdapter {
   public async send(): Promise<
     { ok: true } | { ok: false; error: AdapterErrorResult }
   > {
-    const btn = queryFirst<HTMLButtonElement>(CLAUDE_SELECTORS.sendButton);
+    let btn: HTMLButtonElement | null = null;
+    for (let i = 0; i < 8; i++) {
+      btn = queryFirst<HTMLButtonElement>(CLAUDE_SELECTORS.sendButton);
+      if (btn && !btn.disabled && !btn.closest('[inert]')) break;
+      await new Promise((r) => setTimeout(r, 100));
+    }
+
     if (!btn) {
       return {
         ok: false,
@@ -129,11 +135,6 @@ export class ClaudeAdapter implements SiteAdapter {
           message: 'Could not find Claude Send button ([data-testid="chat-input-send"]).',
         },
       };
-    }
-
-    if (btn.disabled) {
-      // Wait briefly for ProseMirror state to enable the button
-      await new Promise((r) => setTimeout(r, 150));
     }
 
     if (btn.disabled) {

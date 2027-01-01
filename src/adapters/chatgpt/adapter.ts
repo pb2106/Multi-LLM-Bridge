@@ -106,10 +106,11 @@ export class ChatGPTAdapter implements SiteAdapter {
   public async send(): Promise<
     { ok: true } | { ok: false; error: AdapterErrorResult }
   > {
-    let btn = queryFirst<HTMLButtonElement>(CHATGPT_SELECTORS.sendButton);
-    if (!btn) {
-      await new Promise((r) => setTimeout(r, 150));
+    let btn: HTMLButtonElement | null = null;
+    for (let i = 0; i < 8; i++) {
       btn = queryFirst<HTMLButtonElement>(CHATGPT_SELECTORS.sendButton);
+      if (btn && !btn.disabled) break;
+      await new Promise((r) => setTimeout(r, 100));
     }
 
     if (!btn) {
@@ -120,10 +121,6 @@ export class ChatGPTAdapter implements SiteAdapter {
           message: 'Could not find ChatGPT Send button.',
         },
       };
-    }
-
-    if (btn.disabled) {
-      await new Promise((r) => setTimeout(r, 150));
     }
 
     if (btn.disabled) {

@@ -12,7 +12,10 @@ const STORAGE_KEYS = {
   SETTINGS: 'bridge_settings',
   BOUND_TABS: 'bridge_bound_tabs',
   HANDOFF: 'bridge_project_handoff',
+  SCHEMA_VERSION: 'bridge_settings_schema_v',
 } as const;
+
+const CURRENT_SCHEMA_VERSION = 2;
 
 export interface PersistedHubData {
   state: ExecutionState;
@@ -47,12 +50,26 @@ export class StateStore {
       STORAGE_KEYS.SETTINGS,
       STORAGE_KEYS.BOUND_TABS,
       STORAGE_KEYS.HANDOFF,
+      STORAGE_KEYS.SCHEMA_VERSION,
     ]);
+
+    const savedSchemaVersion =
+      (stored[STORAGE_KEYS.SCHEMA_VERSION] as number | undefined) ?? 1;
 
     const settings: SchedulerSettings = {
       ...DEFAULT_SCHEDULER_SETTINGS,
       ...((stored[STORAGE_KEYS.SETTINGS] as Partial<SchedulerSettings>) ?? {}),
     };
+
+    if (savedSchemaVersion < CURRENT_SCHEMA_VERSION) {
+      settings.sendMode = 'auto';
+      settings.viewMode = 'final_only';
+      settings.grokFallbackToChatGPT = true;
+      await chrome.storage.local.set({
+        [STORAGE_KEYS.SETTINGS]: settings,
+        [STORAGE_KEYS.SCHEMA_VERSION]: CURRENT_SCHEMA_VERSION,
+      });
+    }
 
     const state: ExecutionState =
       (stored[STORAGE_KEYS.STATE] as ExecutionState | undefined) ??
