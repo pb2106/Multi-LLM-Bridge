@@ -15,22 +15,86 @@ import {
 } from '../dom-utils.js';
 import { CHATGPT_SELECTORS } from './selectors.js';
 
+function makeImageThumbnail(img: HTMLImageElement): string | undefined {
+  if (!img.complete || img.naturalWidth === 0 || img.naturalHeight === 0) {
+    return undefined;
+  }
+  try {
+    const maxW = 420;
+    const scale = img.naturalWidth > maxW ? maxW / img.naturalWidth : 1;
+    const w = Math.max(1, Math.round(img.naturalWidth * scale));
+    const h = Math.max(1, Math.round(img.naturalHeight * scale));
+    const canvas = document.createElement('canvas');
+    canvas.width = w;
+    canvas.height = h;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return undefined;
+    ctx.drawImage(img, 0, 0, w, h);
+    return canvas.toDataURL('image/jpeg', 0.78);
+  } catch {
+    return undefined;
+  }
+}
+
+function getAssistantTurnContainers(): HTMLElement[] {
+  const combined = Array.from(
+    document.querySelectorAll<HTMLElement>(
+      `${CHATGPT_SELECTORS.assistantMessage.join(', ')}, ${CHATGPT_SELECTORS.generatedImageGallery}`
+    )
+  );
+  if (combined.length === 0) return [];
+
+  // Collapse multiple nodes belonging to the same assistant turn into one container
+  const turns: HTMLElement[] = [];
+  const seen = new Set<HTMLElement>();
+  for (const el of combined) {
+    const turn =
+      el.closest<HTMLElement>('[data-message-author-role="assistant"], article') ?? el;
+    if (!seen.has(turn)) {
+      seen.add(turn);
+      turns.push(turn);
+    }
+  }
+  return turns;
+}
+
 function extractReplyFromContainer(container: Element): ReadReplyResult {
-  const text = (
-    container instanceof HTMLElement
-      ? container.innerText
-      : container.textContent ?? ''
-  ).trim();
+  const textRoot = container.querySelector<HTMLElement>('[data-dil-response]');
+  let text = '';
+  if (textRoot) {
+    text = textRoot.innerText.trim();
+  } else if (!container.matches(CHATGPT_SELECTORS.generatedImageGallery)) {
+    const clone = container.cloneNode(true) as HTMLElement;
+    for (const g of Array.from(clone.querySelectorAll(CHATGPT_SELECTORS.generatedImageGallery))) {
+      g.remove();
+    }
+    text = (clone.innerText || clone.textContent || '').trim();
+  }
+
+  const scope =
+    container.closest('[data-message-author-role="assistant"], article') ?? container;
 
   const media: MediaItem[] = [];
-  const imgs = Array.from(container.querySelectorAll<HTMLImageElement>('img'));
+  const seenSrc = new Set<string>();
+  const imgs = Array.from(
+    scope.querySelectorAll<HTMLImageElement>(
+      `${CHATGPT_SELECTORS.generatedImage}, img`
+    )
+  );
   for (const img of imgs) {
-    if (img.naturalWidth > 64 || img.width > 64 || img.alt) {
+    const src = img.src || '';
+    if (!src || seenSrc.has(src)) continue;
+    const isGeneratedPreview = Boolean(
+      img.closest('[data-testid="generated-image-preview"]')
+    );
+    if (isGeneratedPreview || img.naturalWidth > 64 || img.width > 64) {
+      seenSrc.add(src);
       media.push({
         kind: 'image',
         label: img.alt || 'ChatGPT generated image',
-        url: img.src || undefined,
+        url: src,
         tabUrl: window.location.href,
+        previewDataUrl: makeImageThumbnail(img),
       });
     }
   }
@@ -143,11 +207,11 @@ export class ChatGPTAdapter implements SiteAdapter {
   }
 
   public getAssistantMessageCount(): number {
-    return queryAllFirst<HTMLElement>(CHATGPT_SELECTORS.assistantMessage).length;
+    return getAssistantTurnContainers().length;
   }
 
   public readReply(): ReadReplyResult | null {
-    const messages = queryAllFirst<HTMLElement>(CHATGPT_SELECTORS.assistantMessage);
+    const messages = getAssistantTurnContainers();
     const last = messages[messages.length - 1];
     if (!last) return null;
     return extractReplyFromContainer(last);
@@ -198,9 +262,7 @@ export class ChatGPTAdapter implements SiteAdapter {
       return { found: false, hasReplyAfter: false };
     }
 
-    const assistantMessages = queryAllFirst<HTMLElement>(
-      CHATGPT_SELECTORS.assistantMessage
-    );
+    const assistantMessages = getAssistantTurnContainers();
     const afterMessages = assistantMessages.filter((el) => {
       const pos = matchedUserEl!.compareDocumentPosition(el);
       return Boolean(pos & Node.DOCUMENT_POSITION_FOLLOWING);

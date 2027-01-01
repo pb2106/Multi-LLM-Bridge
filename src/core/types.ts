@@ -64,6 +64,8 @@ export interface MediaItem {
   url?: string;
   mimeType?: string;
   tabUrl?: string;
+  /** In-memory thumbnail for sidepanel display only; stripped before chrome.storage.local save. */
+  previewDataUrl?: string;
 }
 
 export interface TargetSpec {

@@ -31,6 +31,10 @@ export const CHATGPT_SELECTORS = {
     '[data-message-author-role="assistant"]',
   ],
 
+  /** Generated image gallery and preview img inside assistant turns */
+  generatedImageGallery: '[data-testid="generated-image-gallery"]',
+  generatedImage: '[data-testid="generated-image-preview"] img',
+
   /** User message bubbles in the transcript */
   userMessage: [
     '[data-user-message-bubble="true"]',

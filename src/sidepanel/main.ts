@@ -543,7 +543,7 @@ function renderStepCard(step: Step): HTMLElement {
     }
   }
 
-  // Media result cards (metadata only — user downloads on the site)
+  // Media result cards (metadata persisted; optional in-memory preview thumbnail)
   if (step.media && step.media.length > 0) {
     const mediaWrap = document.createElement('div');
     mediaWrap.className = 'media-cards';
@@ -551,6 +551,30 @@ function renderStepCard(step: Step): HTMLElement {
     for (const item of step.media) {
       const mc = document.createElement('div');
       mc.className = 'media-card';
+
+      const previewSrc =
+        item.kind === 'image'
+          ? item.previewDataUrl ||
+            (item.url && /^https?:\/\//i.test(item.url) ? item.url : undefined)
+          : undefined;
+
+      if (previewSrc) {
+        const img = document.createElement('img');
+        img.className = 'media-preview-img';
+        img.src = previewSrc;
+        img.alt = item.label;
+        img.title = 'Click to open in tab';
+        img.addEventListener('error', () => {
+          img.remove();
+        });
+        img.addEventListener('click', () => {
+          void sendPanelMessage({ type: 'PANEL_OPEN_MODEL_TAB', model: step.model });
+        });
+        mc.appendChild(img);
+      }
+
+      const row = document.createElement('div');
+      row.className = 'media-card-row';
 
       const info = document.createElement('div');
       info.className = 'media-card-info';
@@ -573,7 +597,8 @@ function renderStepCard(step: Step): HTMLElement {
         void sendPanelMessage({ type: 'PANEL_OPEN_MODEL_TAB', model: step.model });
       });
 
-      mc.append(info, openTabBtn);
+      row.append(info, openTabBtn);
+      mc.appendChild(row);
       mediaWrap.appendChild(mc);
     }
 

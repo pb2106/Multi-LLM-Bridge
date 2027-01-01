@@ -222,8 +222,70 @@ export class TabManager {
   }
 
   /**
+   * Polls CONTENT_HEALTH_CHECK until the SPA composer is mounted (or login/captcha
+   * is detected). If a background tab is throttled and still hasn't hydrated after
+   * 3.5s, briefly activates it once, then restores the user's previous active tab
+   * and re-collapses the Bridge group.
+   */
+  private async waitForTabReady(
+    tabId: number,
+    model: ModelId,
+    windowId: number | undefined,
+    timeoutMs = 12_000
+  ): Promise<void> {
+    const start = Date.now();
+    let injected = false;
+    let nudged = false;
+
+    while (Date.now() - start < timeoutMs) {
+      try {
+        const res = (await chrome.tabs.sendMessage(tabId, {
+          type: 'CONTENT_HEALTH_CHECK',
+        })) as { ok: boolean; error?: { reason: string } } | undefined;
+
+        if (res?.ok) return;
+        if (
+          res?.error &&
+          (res.error.reason === 'login_required' || res.error.reason === 'captcha')
+        ) {
+          return;
+        }
+      } catch {
+        if (!injected) {
+          injected = true;
+          try {
+            await chrome.scripting.executeScript({
+              target: { tabId },
+              files: [MODEL_SITE_URLS[model].script],
+            });
+          } catch {
+            // Tab may still be transitioning; keep polling
+          }
+        }
+      }
+
+      if (!nudged && windowId !== undefined && Date.now() - start >= 3500) {
+        nudged = true;
+        try {
+          const [prevActive] = await chrome.tabs.query({ windowId, active: true });
+          await chrome.tabs.update(tabId, { active: true });
+          await new Promise((r) => setTimeout(r, 900));
+          if (prevActive?.id !== undefined && prevActive.id !== tabId) {
+            await chrome.tabs.update(prevActive.id, { active: true }).catch(() => {});
+          }
+          await this.collapseBridgeGroup(windowId);
+        } catch {
+          // Ignore tab nudge errors
+        }
+      } else {
+        await new Promise((r) => setTimeout(r, 600));
+      }
+    }
+  }
+
+  /**
    * Opens the model's site in a background tab inside the collapsed "Bridge"
-   * tab group and waits for it to finish loading.
+   * tab group and waits for it to finish loading and hydrating its composer.
    */
   public async ensureBackgroundTab(model: ModelId): Promise<chrome.tabs.Tab | null> {
     const existing = await this.findOrBindTab(model);
@@ -245,6 +307,7 @@ export class TabManager {
       await this.ensureInBridgeGroup(created.id, created.windowId, true);
     }
     await this.waitForTabLoad(created.id);
+    await this.waitForTabReady(created.id, model, created.windowId);
     try {
       return await chrome.tabs.get(created.id);
     } catch {

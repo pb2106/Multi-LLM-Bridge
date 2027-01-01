@@ -92,6 +92,14 @@ export class StateStore {
 
   public save(data: PersistedHubData): Promise<void> {
     const snapshot = JSON.parse(JSON.stringify(data)) as PersistedHubData;
+    // Never persist image/media bytes in chrome.storage.local — metadata only
+    for (const step of snapshot.state.steps) {
+      if (step.media) {
+        for (const item of step.media) {
+          delete item.previewDataUrl;
+        }
+      }
+    }
     this.writeQueue = this.writeQueue
       .catch(() => {})
       .then(async () => {
