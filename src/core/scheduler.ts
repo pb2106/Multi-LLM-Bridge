@@ -148,6 +148,59 @@ export class FlowScheduler {
     await this.waitUntilIdle();
   }
 
+  /**
+   * Checks whether a paused/failed step's prompt is present in the tab
+   * (e.g. after reopening a tab or recovering from a disconnect) without resending.
+   */
+  public async checkAndRecoverStep(stepId: string): Promise<boolean> {
+    const step = this.getStep(stepId);
+    if (!step) return false;
+
+    const promptTag = step.promptTag ?? makeStepPromptTag(step.id);
+    const check = await this.executor.checkAlreadySent(
+      step.model,
+      step.id,
+      promptTag
+    );
+
+    if (check.error) {
+      this.pauseStepWithError(step, check.error.reason, check.error.message);
+      return false;
+    }
+
+    if (check.found && check.done && check.reply) {
+      this.completeStepWithReply(
+        step,
+        check.reply.text,
+        check.reply.media,
+        check.reply.truncated
+      );
+      this.state.stopped = false;
+      this.tick();
+      return true;
+    }
+
+    if (check.found && !check.done) {
+      this.cancelStepIfActive(step.id);
+      this.activeByModel.set(step.model, step.id);
+      step.status = 'generating';
+      step.paused = false;
+      step.pauseReason = undefined;
+      step.error = undefined;
+      step.updatedAt = this.now();
+      this.state.stopped = false;
+      this.emit();
+
+      const p = this.awaitReplyAndFinalize(step).finally(() => {
+        this.runningPromises.delete(p);
+      });
+      this.runningPromises.add(p);
+      return true;
+    }
+
+    return false;
+  }
+
   public async waitUntilIdle(): Promise<void> {
     while (this.runningPromises.size > 0) {
       await Promise.all(Array.from(this.runningPromises));

@@ -56,6 +56,7 @@ export type PanelRequest =
   | { type: 'PANEL_OPEN_MODEL_TAB'; model: ModelId }
   | { type: 'PANEL_UPDATE_SETTINGS'; settings: Partial<SchedulerSettings> }
   | { type: 'PANEL_RETRY_STEP'; stepId: string }
+  | { type: 'PANEL_CHECK_TAB_STEP'; stepId: string }
   | { type: 'PANEL_SKIP_STEP'; stepId: string }
   | { type: 'PANEL_PASTE_MANUAL'; stepId: string; text: string }
   | { type: 'PANEL_REASSIGN_STEP'; stepId: string; model: ModelId }

@@ -13,29 +13,25 @@ import { TabManager } from './tab-manager.js';
 
 export interface ChromeRunnerOptions {
   tabManager: TabManager;
-  /** How long text must remain unchanged after stop button disappears (ms). */
-  stabilityMs?: number;
+  /** Returns current runtime settings (stabilityMs, stepTimeoutMs). */
+  getSettings: () => { stabilityMs: number; stepTimeoutMs: number };
   /** Polling interval in ms. */
   pollIntervalMs?: number;
-  /** Default step timeout in ms. */
-  timeoutMs?: number;
   /** Called as soon as generation starts (e.g., user pressed Send in fill-only mode). */
   onGenerating?: (stepId: string) => void;
 }
 
 export class ChromeStepExecutor implements StepExecutor {
   private readonly tabManager: TabManager;
-  private readonly stabilityMs: number;
+  private readonly getSettings: () => { stabilityMs: number; stepTimeoutMs: number };
   private readonly pollIntervalMs: number;
-  private readonly timeoutMs: number;
   private readonly onGenerating?: (stepId: string) => void;
   private readonly assistantCountBeforeByStep = new Map<string, number>();
 
   constructor(options: ChromeRunnerOptions) {
     this.tabManager = options.tabManager;
-    this.stabilityMs = options.stabilityMs ?? 2500;
+    this.getSettings = options.getSettings;
     this.pollIntervalMs = options.pollIntervalMs ?? 1000;
-    this.timeoutMs = options.timeoutMs ?? 180_000;
     this.onGenerating = options.onGenerating;
   }
 
@@ -165,12 +161,14 @@ export class ChromeStepExecutor implements StepExecutor {
           doneObservedAt = null;
         }
 
+        const { stabilityMs, stepTimeoutMs } = this.getSettings();
+
         if (data.isDone) {
           if (doneObservedAt === null) {
             doneObservedAt = Date.now();
           }
           const stableElapsed = Date.now() - Math.max(lastTextChangedAt, doneObservedAt);
-          if (stableElapsed >= this.stabilityMs && (currentText.trim().length > 0 || hasMedia)) {
+          if (stableElapsed >= stabilityMs && (currentText.trim().length > 0 || hasMedia)) {
             return {
               ok: true,
               reply: {
@@ -186,13 +184,13 @@ export class ChromeStepExecutor implements StepExecutor {
 
         if (
           generationStartedAt !== null &&
-          Date.now() - generationStartedAt > this.timeoutMs
+          Date.now() - generationStartedAt > stepTimeoutMs
         ) {
           return {
             ok: false,
             error: {
               reason: 'timeout',
-              message: `Timed out waiting for ${model} reply after ${Math.round(this.timeoutMs / 1000)}s.`,
+              message: `Timed out waiting for ${model} reply after ${Math.round(stepTimeoutMs / 1000)}s.`,
             },
           };
         }

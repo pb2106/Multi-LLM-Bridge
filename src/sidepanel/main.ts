@@ -28,9 +28,16 @@ const btnRun = document.getElementById('btn-run')!;
 const btnStopAll = document.getElementById('btn-stop-all')!;
 const btnNewSession = document.getElementById('btn-new-session')!;
 const btnClearInput = document.getElementById('btn-clear-input')!;
+const btnSettings = document.getElementById('btn-settings')!;
+const settingsDrawer = document.getElementById('settings-drawer')!;
+const setMaxPromptEl = document.getElementById('set-max-prompt') as HTMLInputElement;
+const setStabilitySecEl = document.getElementById('set-stability-sec') as HTMLInputElement;
+const setTimeoutSecEl = document.getElementById('set-timeout-sec') as HTMLInputElement;
+const btnSaveSettings = document.getElementById('btn-save-settings')!;
 
 let currentSnapshot: HubSnapshot | null = null;
 const manualPasteOpen = new Set<string>();
+const manualPasteDrafts = new Map<string, string>();
 
 async function sendPanelMessage<T = unknown>(message: PanelRequest): Promise<T> {
   return (await chrome.runtime.sendMessage(message)) as T;
@@ -177,6 +184,16 @@ function renderStepCard(step: Step): HTMLElement {
     }
 
     if (step.pauseReason !== 'fill_only_confirm') {
+      const checkBtn = document.createElement('button');
+      checkBtn.type = 'button';
+      checkBtn.className = 'btn btn-secondary btn-sm';
+      checkBtn.textContent = 'Check Tab';
+      checkBtn.title = 'Check if reply is already in the tab without resending';
+      checkBtn.addEventListener('click', () => {
+        void sendPanelMessage({ type: 'PANEL_CHECK_TAB_STEP', stepId: step.id });
+      });
+      actions.appendChild(checkBtn);
+
       const retryBtn = document.createElement('button');
       retryBtn.type = 'button';
       retryBtn.className = 'btn btn-secondary btn-sm';
@@ -219,6 +236,10 @@ function renderStepCard(step: Step): HTMLElement {
       const ta = document.createElement('textarea');
       ta.rows = 3;
       ta.placeholder = 'Paste the model reply here...';
+      ta.value = manualPasteDrafts.get(step.id) ?? '';
+      ta.addEventListener('input', () => {
+        manualPasteDrafts.set(step.id, ta.value);
+      });
 
       const submitBtn = document.createElement('button');
       submitBtn.type = 'button';
@@ -228,6 +249,7 @@ function renderStepCard(step: Step): HTMLElement {
         const text = ta.value.trim();
         if (!text) return;
         manualPasteOpen.delete(step.id);
+        manualPasteDrafts.delete(step.id);
         void sendPanelMessage({
           type: 'PANEL_PASTE_MANUAL',
           stepId: step.id,
@@ -259,6 +281,12 @@ function render(snapshot: HubSnapshot): void {
   modeBadgeEl.textContent =
     snapshot.settings.sendMode === 'auto' ? 'Auto mode' : 'Fill-only mode';
   defaultModelSelect.value = snapshot.settings.defaultModel;
+
+  if (settingsDrawer.classList.contains('hidden')) {
+    setMaxPromptEl.value = String(snapshot.settings.maxPromptLength);
+    setStabilitySecEl.value = String(snapshot.settings.stabilityMs / 1000);
+    setTimeoutSecEl.value = String(snapshot.settings.stepTimeoutMs / 1000);
+  }
 
   renderModelBar(snapshot);
 
@@ -322,8 +350,30 @@ btnStopAll.addEventListener('click', () => {
   void sendPanelMessage({ type: 'PANEL_STOP_ALL' });
 });
 
+btnSettings.addEventListener('click', () => {
+  settingsDrawer.classList.toggle('hidden');
+  if (!settingsDrawer.classList.contains('hidden') && currentSnapshot) {
+    setMaxPromptEl.value = String(currentSnapshot.settings.maxPromptLength);
+    setStabilitySecEl.value = String(currentSnapshot.settings.stabilityMs / 1000);
+    setTimeoutSecEl.value = String(currentSnapshot.settings.stepTimeoutMs / 1000);
+  }
+});
+
+btnSaveSettings.addEventListener('click', async () => {
+  const maxPromptLength = Math.max(100, Number(setMaxPromptEl.value) || 24000);
+  const stabilityMs = Math.max(500, Math.round((Number(setStabilitySecEl.value) || 2.5) * 1000));
+  const stepTimeoutMs = Math.max(15000, Math.round((Number(setTimeoutSecEl.value) || 180) * 1000));
+
+  await sendPanelMessage({
+    type: 'PANEL_UPDATE_SETTINGS',
+    settings: { maxPromptLength, stabilityMs, stepTimeoutMs },
+  });
+  settingsDrawer.classList.add('hidden');
+});
+
 btnNewSession.addEventListener('click', () => {
   manualPasteOpen.clear();
+  manualPasteDrafts.clear();
   showValidationErrors([]);
   void sendPanelMessage({ type: 'PANEL_NEW_SESSION' });
 });

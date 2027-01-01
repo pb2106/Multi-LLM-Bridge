@@ -9,56 +9,61 @@ import {
 } from '../core/index.js';
 import { BackgroundEvent, HubSnapshot, PanelRequest } from './messages.js';
 import { ChromeStepExecutor } from './runner.js';
+import { createEmptyExecutionState, StateStore } from './state-store.js';
 import { TabManager } from './tab-manager.js';
 
-const STORAGE_KEYS = {
-  STATE: 'bridge_execution_state',
-  SETTINGS: 'bridge_settings',
-  BOUND_TABS: 'bridge_bound_tabs',
-} as const;
+const HEARTBEAT_ALARM = 'bridge-heartbeat';
 
-function createEmptyState(): ExecutionState {
-  const now = Date.now();
-  return {
-    sessionId: `sess-${now}`,
-    runId: `run-${now}`,
-    steps: [],
-    outputs: {},
-    stopped: false,
-    updatedAt: now,
-  };
-}
-
+const store = new StateStore();
 const tabManager = new TabManager();
+
 let settings: SchedulerSettings = { ...DEFAULT_SCHEDULER_SETTINGS };
-let currentState: ExecutionState = createEmptyState();
+let currentState: ExecutionState = createEmptyExecutionState();
 let scheduler: FlowScheduler | null = null;
-let initialized = false;
+let initPromise: Promise<void> | null = null;
 
 const executor = new ChromeStepExecutor({
   tabManager,
+  getSettings: () => ({
+    stabilityMs: settings.stabilityMs,
+    stepTimeoutMs: settings.stepTimeoutMs,
+  }),
   onGenerating: (stepId) => {
     scheduler?.markGenerating(stepId);
   },
 });
 
-async function persistState(): Promise<void> {
-  await chrome.storage.local.set({
-    [STORAGE_KEYS.STATE]: currentState,
-    [STORAGE_KEYS.SETTINGS]: settings,
-    [STORAGE_KEYS.BOUND_TABS]: tabManager.getBoundTabIds(),
-  });
+function hasActiveSteps(state: ExecutionState): boolean {
+  return (
+    !state.stopped &&
+    state.steps.some(
+      (s) =>
+        s.status === 'sending' ||
+        s.status === 'generating' ||
+        (s.status === 'waiting' && !s.paused)
+    )
+  );
 }
 
-async function broadcastSnapshot(): Promise<void> {
-  const snapshot = await buildSnapshot();
-  const event: BackgroundEvent = {
-    type: 'BG_SNAPSHOT_UPDATED',
-    snapshot,
-  };
-  chrome.runtime.sendMessage(event).catch(() => {
-    // Side panel may be closed — ignore receiving-end errors
+async function syncHeartbeatAlarm(): Promise<void> {
+  if (!chrome.alarms) return;
+  if (hasActiveSteps(currentState)) {
+    const existing = await chrome.alarms.get(HEARTBEAT_ALARM);
+    if (!existing) {
+      chrome.alarms.create(HEARTBEAT_ALARM, { periodInMinutes: 0.5 });
+    }
+  } else {
+    await chrome.alarms.clear(HEARTBEAT_ALARM);
+  }
+}
+
+async function persistState(): Promise<void> {
+  await store.save({
+    state: currentState,
+    settings,
+    boundTabs: tabManager.getBoundTabIds(),
   });
+  await syncHeartbeatAlarm();
 }
 
 async function buildSnapshot(): Promise<HubSnapshot> {
@@ -70,26 +75,15 @@ async function buildSnapshot(): Promise<HubSnapshot> {
   };
 }
 
-async function ensureInitialized(): Promise<void> {
-  if (initialized) return;
-  const stored = await chrome.storage.local.get([
-    STORAGE_KEYS.STATE,
-    STORAGE_KEYS.SETTINGS,
-    STORAGE_KEYS.BOUND_TABS,
-  ]);
-  if (stored[STORAGE_KEYS.SETTINGS]) {
-    settings = {
-      ...DEFAULT_SCHEDULER_SETTINGS,
-      ...(stored[STORAGE_KEYS.SETTINGS] as Partial<SchedulerSettings>),
-    };
-  }
-  if (stored[STORAGE_KEYS.STATE]) {
-    currentState = stored[STORAGE_KEYS.STATE] as ExecutionState;
-  }
-  if (stored[STORAGE_KEYS.BOUND_TABS]) {
-    tabManager.restoreBoundTabIds(stored[STORAGE_KEYS.BOUND_TABS]);
-  }
-  initialized = true;
+async function broadcastSnapshot(): Promise<void> {
+  const snapshot = await buildSnapshot();
+  const event: BackgroundEvent = {
+    type: 'BG_SNAPSHOT_UPDATED',
+    snapshot,
+  };
+  chrome.runtime.sendMessage(event).catch(() => {
+    // Side panel may be closed — ignore receiving-end errors
+  });
 }
 
 function attachScheduler(state: ExecutionState): FlowScheduler {
@@ -106,10 +100,57 @@ function attachScheduler(state: ExecutionState): FlowScheduler {
   return next;
 }
 
+/**
+ * Loads persisted state from chrome.storage.local on service worker startup/wakeup.
+ * If the worker was killed mid-run, resumes via resumeFromCrash() (checks tabs
+ * before ever resending!).
+ */
+function ensureInitialized(): Promise<void> {
+  if (initPromise) return initPromise;
+
+  initPromise = (async () => {
+    const loaded = await store.load();
+    settings = loaded.settings;
+    currentState = loaded.state;
+    tabManager.restoreBoundTabIds(loaded.boundTabs);
+
+    const needsRecovery =
+      !currentState.stopped &&
+      currentState.steps.some(
+        (s) => s.status === 'sending' || s.status === 'generating'
+      );
+
+    if (needsRecovery) {
+      const active = attachScheduler(currentState);
+      void active.resumeFromCrash();
+    }
+
+    await syncHeartbeatAlarm();
+  })();
+
+  return initPromise;
+}
+
 // Open side panel when clicking the extension toolbar icon
 chrome.sidePanel
   ?.setPanelBehavior?.({ openPanelOnActionClick: true })
   .catch(() => {});
+
+// Wake & recover on browser startup or alarm heartbeat
+chrome.runtime.onStartup?.addListener(() => {
+  void ensureInitialized();
+});
+
+chrome.alarms?.onAlarm?.addListener((alarm) => {
+  if (alarm.name === HEARTBEAT_ALARM) {
+    void ensureInitialized().then(() => broadcastSnapshot());
+  }
+});
+
+// Update tab status immediately when a bound model tab is closed
+chrome.tabs?.onRemoved?.addListener(() => {
+  void ensureInitialized().then(() => broadcastSnapshot());
+});
 
 chrome.runtime.onMessage.addListener(
   (message: PanelRequest, _sender, sendResponse) => {
@@ -161,7 +202,7 @@ async function handlePanelMessage(message: PanelRequest): Promise<unknown> {
       scheduler?.stopAll();
       scheduler = null;
       tabManager.clearSessionTabs();
-      currentState = createEmptyState();
+      currentState = createEmptyExecutionState();
       await persistState();
       await broadcastSnapshot();
       return { ok: true, snapshot: await buildSnapshot() };
@@ -212,7 +253,6 @@ async function handlePanelMessage(message: PanelRequest): Promise<unknown> {
       await persistState();
       await broadcastSnapshot();
 
-      // Run asynchronously so the UI gets an immediate response
       void active.start();
 
       return { ok: true, snapshot: await buildSnapshot() };
@@ -222,6 +262,12 @@ async function handlePanelMessage(message: PanelRequest): Promise<unknown> {
       const active = scheduler ?? attachScheduler(currentState);
       active.retryStep(message.stepId);
       return { ok: true };
+    }
+
+    case 'PANEL_CHECK_TAB_STEP': {
+      const active = scheduler ?? attachScheduler(currentState);
+      const recovered = await active.checkAndRecoverStep(message.stepId);
+      return { ok: true, recovered };
     }
 
     case 'PANEL_SKIP_STEP': {
@@ -267,3 +313,6 @@ async function handlePanelMessage(message: PanelRequest): Promise<unknown> {
     }
   }
 }
+
+// Kick off initialization immediately when the service worker wakes
+void ensureInitialized();

@@ -17,6 +17,9 @@
           </div>
         </div>
         <div class="topbar-actions">
+          <button id="btn-settings" class="btn btn-secondary" title="Settings">
+            Settings
+          </button>
           <button id="btn-new-session" class="btn btn-secondary" title="Start a fresh session">
             New Session
           </button>
@@ -25,6 +28,28 @@
           </button>
         </div>
       </header>
+
+      <section id="settings-drawer" class="settings-drawer hidden" aria-label="Settings">
+        <div class="settings-grid">
+          <label>
+            Max prompt chars
+            <input id="set-max-prompt" type="number" min="100" step="500" />
+          </label>
+          <label>
+            Stability wait (sec)
+            <input id="set-stability-sec" type="number" min="1" max="30" step="0.5" />
+          </label>
+          <label>
+            Step timeout (sec)
+            <input id="set-timeout-sec" type="number" min="15" max="1200" step="15" />
+          </label>
+        </div>
+        <div class="settings-actions">
+          <button id="btn-save-settings" class="btn btn-primary btn-sm" type="button">
+            Save Settings
+          </button>
+        </div>
+      </section>
 
       <section id="model-bar" class="model-bar" aria-label="Model tabs"></section>
 

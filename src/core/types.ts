@@ -137,6 +137,8 @@ export type SessionOutputs = Record<string, OutputEntry[]>;
 export interface SchedulerSettings {
   sendMode: SendMode;
   maxPromptLength: number;
+  stabilityMs: number;
+  stepTimeoutMs: number;
   defaultModel: ModelId;
   aliases: RoleAlias[];
   availableTools: ToolAvailabilityConfig;
@@ -145,6 +147,8 @@ export interface SchedulerSettings {
 export const DEFAULT_SCHEDULER_SETTINGS: SchedulerSettings = {
   sendMode: 'fill_only',
   maxPromptLength: 24_000,
+  stabilityMs: 2_500,
+  stepTimeoutMs: 180_000,
   defaultModel: 'claude',
   aliases: DEFAULT_ROLE_ALIASES,
   availableTools: DEFAULT_TOOL_CONFIG,
