@@ -59,8 +59,8 @@ npm run build    # Type-check + bundle extension into dist/
 - Media outputs render a card with **Open in tab** (only metadata is stored in `chrome.storage.local`). Downstream steps referencing media pause until you download and attach the file manually.
 
 ### Send Modes & View Modes
-- **Fill-only mode (default)**: Fills the prompt box and waits for you to press Send, then captures the reply automatically.
-- **Auto mode (opt-in in Settings)**: Also clicks Send automatically. Includes an explicit warning that automated clicking may violate the sites' Terms of Service and get accounts limited or banned.
+- **Auto mode (default)**: Fills the prompt box and clicks Send automatically. Includes an explicit warning in Settings that automated clicking may violate the sites' Terms of Service and get accounts limited or banned.
+- **Fill-only mode (toggleable in Settings)**: Fills the prompt box and waits for you to press Send, then captures the reply automatically.
 - **Final Only / All Steps** toggle in the top bar keeps the narrow sidebar clean by collapsing intermediate steps into an expandable summary.
 
 ---

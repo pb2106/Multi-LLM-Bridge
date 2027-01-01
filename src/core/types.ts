@@ -164,7 +164,7 @@ export interface SchedulerSettings {
 }
 
 export const DEFAULT_SCHEDULER_SETTINGS: SchedulerSettings = {
-  sendMode: 'fill_only',
+  sendMode: 'auto',
   maxPromptLength: 24_000,
   stabilityMs: 2_500,
   stepTimeoutMs: 180_000,
