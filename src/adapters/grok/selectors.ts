@@ -4,11 +4,11 @@
  * If Grok updates its UI, update selectors here only.
  */
 export const GROK_SELECTORS = {
-  /** Controlled <textarea> prompt input */
+  /** Controlled <textarea> prompt input (excludes aria-less autosize mirror) */
   inputBox: [
     'textarea[aria-label="Ask Grok anything"]',
     'textarea[placeholder*="Ask"]',
-    'textarea',
+    'textarea[aria-autocomplete="list"]',
   ],
 
   /** Send button */
