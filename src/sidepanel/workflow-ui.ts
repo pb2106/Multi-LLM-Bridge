@@ -396,27 +396,39 @@ export class WorkflowController {
   public renderFolderBar(): void {
     this.folderBarEl.textContent = '';
 
+    const info = document.createElement('div');
+    info.className = 'folder-info';
+
+    const iconWrap = document.createElement('span');
+    iconWrap.style.display = 'inline-flex';
+    iconWrap.innerHTML =
+      '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg>';
+
     const label = document.createElement('span');
     label.className = 'folder-label';
     if (!this.folderStatus.supported) {
       label.textContent = this.folderStatus.selected
-        ? `Folder (fallback): ${this.folderStatus.name}`
-        : 'Folder: Download/Upload mode';
+        ? `${this.folderStatus.name} (.agent loaded)`
+        : 'Task export: Download mode';
     } else if (!this.folderStatus.selected) {
-      label.textContent = 'Project folder: none selected';
+      label.textContent = 'No project folder selected';
     } else if (this.folderStatus.hasPermission) {
-      label.textContent = `Project folder: ${this.folderStatus.name}`;
+      label.textContent = this.folderStatus.name ?? 'Project folder';
     } else {
-      label.textContent = `Project folder: ${this.folderStatus.name} (permission needed)`;
+      label.textContent = `${this.folderStatus.name} · permission needed`;
     }
+
+    info.append(iconWrap, label);
 
     const actions = document.createElement('div');
     actions.className = 'folder-actions';
 
     if (!this.folderStatus.supported) {
       const uploadLabel = document.createElement('label');
-      uploadLabel.className = 'btn btn-secondary btn-sm file-label';
-      uploadLabel.textContent = 'Load .agent Folder';
+      uploadLabel.className = 'btn btn-ghost btn-sm file-label';
+      uploadLabel.title = 'Load an existing .agent folder for /change';
+      uploadLabel.innerHTML =
+        '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg><span>Load .agent</span>';
       const input = document.createElement('input');
       input.type = 'file';
       input.hidden = true;
@@ -429,7 +441,7 @@ export class WorkflowController {
       });
       uploadLabel.appendChild(input);
       actions.appendChild(uploadLabel);
-      this.folderBarEl.append(label, actions);
+      this.folderBarEl.append(info, actions);
       return;
     }
 
@@ -437,7 +449,7 @@ export class WorkflowController {
       const regrantBtn = document.createElement('button');
       regrantBtn.type = 'button';
       regrantBtn.className = 'btn btn-primary btn-sm';
-      regrantBtn.textContent = 'Re-grant Access';
+      regrantBtn.textContent = 'Re-grant';
       regrantBtn.addEventListener('click', async () => {
         try {
           this.folderStatus = await regrantProjectFolderPermission();
@@ -451,8 +463,8 @@ export class WorkflowController {
 
     const pickBtn = document.createElement('button');
     pickBtn.type = 'button';
-    pickBtn.className = 'btn btn-secondary btn-sm';
-    pickBtn.textContent = this.folderStatus.selected ? 'Change Folder' : 'Pick Folder';
+    pickBtn.className = 'btn btn-ghost btn-sm';
+    pickBtn.textContent = this.folderStatus.selected ? 'Change' : 'Select folder';
     pickBtn.addEventListener('click', async () => {
       try {
         this.folderStatus = await pickProjectFolder();
@@ -464,7 +476,7 @@ export class WorkflowController {
     });
     actions.appendChild(pickBtn);
 
-    this.folderBarEl.append(label, actions);
+    this.folderBarEl.append(info, actions);
   }
 
   public renderWorkflowPanel(): void {

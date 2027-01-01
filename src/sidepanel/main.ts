@@ -28,7 +28,12 @@ const validationErrorsEl = document.getElementById('validation-errors')!;
 const flowInputEl = document.getElementById('flow-input') as HTMLTextAreaElement;
 const inputTextEl = document.getElementById('input-text') as HTMLTextAreaElement;
 const inputFileEl = document.getElementById('input-file') as HTMLInputElement;
-const inputIndicatorEl = document.getElementById('input-indicator')!;
+const inputPopoverEl = document.getElementById('input-popover')!;
+const btnToggleInputText = document.getElementById('btn-toggle-input-text')!;
+const btnCloseInputPopover = document.getElementById('btn-close-input-popover')!;
+const composerCardEl = document.getElementById('composer-card')!;
+const dropOverlayEl = document.getElementById('drop-overlay')!;
+const attachmentTrayEl = document.getElementById('attachment-tray')!;
 const defaultModelSelect = document.getElementById(
   'default-model-select'
 ) as HTMLSelectElement;
@@ -36,8 +41,8 @@ const defaultModelSelect = document.getElementById(
 const btnRun = document.getElementById('btn-run')!;
 const btnStopAll = document.getElementById('btn-stop-all')!;
 const btnNewSession = document.getElementById('btn-new-session')!;
-const btnClearInput = document.getElementById('btn-clear-input')!;
-const btnViewMode = document.getElementById('btn-view-mode')!;
+const btnViewFinal = document.getElementById('btn-view-final')!;
+const btnViewAll = document.getElementById('btn-view-all')!;
 
 // Settings drawer
 const btnSettings = document.getElementById('btn-settings')!;
@@ -76,6 +81,7 @@ const btnSendHandoff = document.getElementById('btn-send-handoff')!;
 const btnSaveHandoff = document.getElementById('btn-save-handoff')!;
 
 let currentSnapshot: HubSnapshot | null = null;
+let attachedFileName: string | null = null;
 const manualPasteOpen = new Set<string>();
 const manualPasteDrafts = new Map<string, string>();
 const editReplyOpen = new Set<string>();
@@ -97,9 +103,53 @@ function showValidationErrors(errors: ValidationError[] | string[]): void {
   validationErrorsEl.classList.remove('hidden');
 }
 
-function updateInputIndicator(): void {
+function formatSize(chars: number): string {
+  if (chars < 1000) return `${chars} chars`;
+  return `${(chars / 1024).toFixed(1)} KB`;
+}
+
+function renderAttachmentTray(): void {
   const len = inputTextEl.value.trim().length;
-  inputIndicatorEl.textContent = len > 0 ? `(${len} chars attached)` : '';
+  attachmentTrayEl.textContent = '';
+  if (len === 0) {
+    attachedFileName = null;
+    attachmentTrayEl.classList.add('hidden');
+    btnToggleInputText.classList.remove('active');
+    return;
+  }
+
+  attachmentTrayEl.classList.remove('hidden');
+  btnToggleInputText.classList.add('active');
+
+  const pill = document.createElement('span');
+  pill.className = 'attach-pill';
+
+  const icon = document.createElement('span');
+  icon.style.display = 'inline-flex';
+  icon.innerHTML =
+    '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/></svg>';
+
+  const title = document.createElement('span');
+  title.textContent = attachedFileName ?? '{input} text';
+
+  const meta = document.createElement('span');
+  meta.className = 'attach-pill-meta';
+  meta.textContent = formatSize(len);
+
+  const removeBtn = document.createElement('button');
+  removeBtn.type = 'button';
+  removeBtn.className = 'attach-pill-remove';
+  removeBtn.title = 'Remove {input} attachment';
+  removeBtn.textContent = '×';
+  removeBtn.addEventListener('click', () => {
+    inputTextEl.value = '';
+    attachedFileName = null;
+    inputPopoverEl.classList.add('hidden');
+    renderAttachmentTray();
+  });
+
+  pill.append(icon, title, meta, removeBtn);
+  attachmentTrayEl.appendChild(pill);
 }
 
 function describePauseReason(step: Step): string {
@@ -167,12 +217,16 @@ function renderStepCard(step: Step): HTMLElement {
   const meta = document.createElement('div');
   meta.className = 'step-meta';
 
-  const badge = document.createElement('span');
-  badge.className = `model-badge ${step.model}`;
-  badge.textContent = step.tool
+  const modelTag = document.createElement('span');
+  modelTag.className = 'model-tag';
+  const modelDot = document.createElement('span');
+  modelDot.className = `model-dot ${step.model}`;
+  const modelName = document.createElement('span');
+  modelName.textContent = step.tool
     ? `${MODEL_LABELS[step.model]}:${step.tool}`
     : MODEL_LABELS[step.model];
-  meta.appendChild(badge);
+  modelTag.append(modelDot, modelName);
+  meta.appendChild(modelTag);
 
   if (step.outputName) {
     const out = document.createElement('span');
@@ -550,12 +604,13 @@ function render(snapshot: HubSnapshot): void {
   currentSnapshot = snapshot;
 
   const isAuto = snapshot.settings.sendMode === 'auto';
-  modeBadgeEl.textContent = isAuto ? 'Auto mode ⚠' : 'Fill-only mode';
+  modeBadgeEl.textContent = isAuto ? 'Auto' : 'Fill-only';
   modeBadgeEl.classList.toggle('auto-active', isAuto);
   defaultModelSelect.value = snapshot.settings.defaultModel;
 
   const viewMode = snapshot.settings.viewMode ?? 'final_only';
-  btnViewMode.textContent = viewMode === 'final_only' ? 'Final Only' : 'All Steps';
+  btnViewFinal.classList.toggle('active', viewMode === 'final_only');
+  btnViewAll.classList.toggle('active', viewMode === 'all');
 
   if (settingsDrawer.classList.contains('hidden')) {
     setAutoModeEl.checked = isAuto;
@@ -583,11 +638,11 @@ function render(snapshot: HubSnapshot): void {
     const empty = document.createElement('div');
     empty.className = 'empty-state';
     empty.innerHTML = `
-      <p>Type a flow, preset (<code>/build</code>, <code>/change</code>, <code>/audit</code>, <code>/brainstorm</code>, <code>/flow</code>), or normal chat below. Example:</p>
+      <div class="empty-title">Orchestrate Claude, ChatGPT, Gemini &amp; Grok</div>
+      <div class="empty-sub">Run parallel prompts, pipe outputs with <code>-&gt; name</code> and <code>{name}</code>, or launch <code>/build</code>, <code>/change</code>, <code>/audit</code>.</div>
       <pre>@claude audit this: {input} -&gt; a
 @chatgpt poke holes in {a} -&gt; b
 @claude compare {a} {b}</pre>
-      <p>Toggle <strong>Final Only</strong> / <strong>All Steps</strong> or switch to <strong>Auto mode</strong> in Settings.</p>
     `;
     chatStreamEl.appendChild(empty);
     return;
@@ -643,7 +698,7 @@ const workflow = new WorkflowController(
 // ---- Event Listeners ----
 
 // Preset chips
-for (const btn of Array.from(document.querySelectorAll<HTMLButtonElement>('.chip-btn'))) {
+for (const btn of Array.from(document.querySelectorAll<HTMLButtonElement>('.preset-chip'))) {
   btn.addEventListener('click', () => {
     const preset = btn.dataset.preset ?? '';
     flowInputEl.value = preset;
@@ -721,8 +776,11 @@ btnStopAll.addEventListener('click', () => {
 // Handoff drawer
 btnHandoff.addEventListener('click', () => {
   settingsDrawer.classList.add('hidden');
+  btnSettings.classList.remove('active');
   handoffDrawer.classList.toggle('hidden');
-  if (!handoffDrawer.classList.contains('hidden') && currentSnapshot) {
+  const isOpen = !handoffDrawer.classList.contains('hidden');
+  btnHandoff.classList.toggle('active', isOpen);
+  if (isOpen && currentSnapshot) {
     populateHandoffInputs(currentSnapshot.handoff);
   }
 });
@@ -743,6 +801,7 @@ btnSaveHandoff.addEventListener('click', async () => {
     handoff: readHandoffForm(),
   });
   handoffDrawer.classList.add('hidden');
+  btnHandoff.classList.remove('active');
 });
 
 btnCopyHandoff.addEventListener('click', async () => {
@@ -774,6 +833,7 @@ btnSendHandoff.addEventListener('click', () => {
   const model = defaultModelSelect.value;
   flowInputEl.value = `@${model} ${brief}`;
   handoffDrawer.classList.add('hidden');
+  btnHandoff.classList.remove('active');
   flowInputEl.focus();
 });
 
@@ -833,8 +893,11 @@ function renderToolsEditor(availableTools: ToolAvailabilityConfig): void {
 
 function openSettingsDrawer(): void {
   handoffDrawer.classList.add('hidden');
+  btnHandoff.classList.remove('active');
   settingsDrawer.classList.toggle('hidden');
-  if (!settingsDrawer.classList.contains('hidden') && currentSnapshot) {
+  const isOpen = !settingsDrawer.classList.contains('hidden');
+  btnSettings.classList.toggle('active', isOpen);
+  if (isOpen && currentSnapshot) {
     const s = currentSnapshot.settings;
     setAutoModeEl.checked = s.sendMode === 'auto';
     autoModeWarningEl.classList.toggle('hidden', s.sendMode !== 'auto');
@@ -857,15 +920,19 @@ setAutoModeEl.addEventListener('change', () => {
   autoModeWarningEl.classList.toggle('hidden', !setAutoModeEl.checked);
 });
 
-btnViewMode.addEventListener('click', () => {
-  if (!currentSnapshot) return;
-  const nextMode =
-    (currentSnapshot.settings.viewMode ?? 'final_only') === 'final_only'
-      ? 'all'
-      : 'final_only';
+btnViewFinal.addEventListener('click', () => {
+  if (!currentSnapshot || currentSnapshot.settings.viewMode === 'final_only') return;
   void sendPanelMessage({
     type: 'PANEL_UPDATE_SETTINGS',
-    settings: { viewMode: nextMode },
+    settings: { viewMode: 'final_only' },
+  });
+});
+
+btnViewAll.addEventListener('click', () => {
+  if (!currentSnapshot || currentSnapshot.settings.viewMode === 'all') return;
+  void sendPanelMessage({
+    type: 'PANEL_UPDATE_SETTINGS',
+    settings: { viewMode: 'all' },
   });
 });
 
@@ -923,6 +990,7 @@ btnSaveSettings.addEventListener('click', async () => {
     },
   });
   settingsDrawer.classList.add('hidden');
+  btnSettings.classList.remove('active');
 });
 
 btnNewSession.addEventListener('click', () => {
@@ -942,20 +1010,67 @@ defaultModelSelect.addEventListener('change', () => {
   });
 });
 
-inputTextEl.addEventListener('input', updateInputIndicator);
+// {input} popover & file attachment / drag-and-drop
+async function attachFile(file: File): Promise<void> {
+  const text = await file.text();
+  inputTextEl.value = text;
+  attachedFileName = file.name;
+  renderAttachmentTray();
+}
+
+btnToggleInputText.addEventListener('click', () => {
+  inputPopoverEl.classList.toggle('hidden');
+  if (!inputPopoverEl.classList.contains('hidden')) {
+    inputTextEl.focus();
+  }
+});
+
+btnCloseInputPopover.addEventListener('click', () => {
+  inputPopoverEl.classList.add('hidden');
+});
+
+inputTextEl.addEventListener('input', () => {
+  attachedFileName = null;
+  renderAttachmentTray();
+});
 
 inputFileEl.addEventListener('change', async () => {
   const file = inputFileEl.files?.[0];
   if (!file) return;
-  const text = await file.text();
-  inputTextEl.value = text;
-  updateInputIndicator();
+  await attachFile(file);
   inputFileEl.value = '';
 });
 
-btnClearInput.addEventListener('click', () => {
-  inputTextEl.value = '';
-  updateInputIndicator();
+let dragDepth = 0;
+
+composerCardEl.addEventListener('dragenter', (e) => {
+  e.preventDefault();
+  dragDepth += 1;
+  composerCardEl.classList.add('drag-active');
+  dropOverlayEl.classList.remove('hidden');
+});
+
+composerCardEl.addEventListener('dragover', (e) => {
+  e.preventDefault();
+});
+
+composerCardEl.addEventListener('dragleave', () => {
+  dragDepth = Math.max(0, dragDepth - 1);
+  if (dragDepth === 0) {
+    composerCardEl.classList.remove('drag-active');
+    dropOverlayEl.classList.add('hidden');
+  }
+});
+
+composerCardEl.addEventListener('drop', async (e) => {
+  e.preventDefault();
+  dragDepth = 0;
+  composerCardEl.classList.remove('drag-active');
+  dropOverlayEl.classList.add('hidden');
+  const file = e.dataTransfer?.files?.[0];
+  if (file) {
+    await attachFile(file);
+  }
 });
 
 chrome.runtime.onMessage.addListener((message: BackgroundEvent) => {

@@ -10,167 +10,235 @@
     <div id="app" class="app">
       <header class="topbar">
         <div class="brand">
-          <img src="./icons/icon-48.png" alt="Multi-LLM Bridge" class="brand-icon" />
-          <div>
-            <h1 class="brand-title">Multi-LLM Bridge</h1>
-            <button id="mode-badge" class="mode-badge mode-badge-btn" type="button" title="Click to change send mode">
-              Fill-only mode
+          <img src="./icons/icon-48.png" alt="Bridge" class="brand-icon" />
+          <div class="brand-meta">
+            <h1 class="brand-title">Bridge</h1>
+            <button
+              id="mode-badge"
+              class="mode-pill"
+              type="button"
+              title="Click to configure send mode"
+            >
+              Auto
             </button>
           </div>
         </div>
-        <div class="topbar-actions">
-          <button id="btn-view-mode" class="btn btn-secondary" title="Toggle Final Only vs All Steps">
-            Final Only
-          </button>
-          <button id="btn-handoff" class="btn btn-secondary" title="Project Handoff Brief">
-            Handoff
-          </button>
-          <button id="btn-settings" class="btn btn-secondary" title="Settings">
-            Settings
-          </button>
-          <button id="btn-new-session" class="btn btn-secondary" title="Start a fresh session">
-            New
-          </button>
-          <button id="btn-stop-all" class="btn btn-danger" title="Stop all running steps">
-            Stop
-          </button>
+
+        <div class="topbar-controls">
+          <div class="segmented" role="group" aria-label="View mode">
+            <button id="btn-view-final" class="seg-btn active" type="button" title="Show final results only">
+              Final
+            </button>
+            <button id="btn-view-all" class="seg-btn" type="button" title="Show all intermediate steps">
+              All
+            </button>
+          </div>
+
+          <div class="icon-group">
+            <button id="btn-handoff" class="icon-btn" type="button" title="Project Handoff Brief" aria-label="Project Handoff">
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/></svg>
+            </button>
+            <button id="btn-settings" class="icon-btn" type="button" title="Settings" aria-label="Settings">
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+            </button>
+            <button id="btn-new-session" class="icon-btn" type="button" title="New Session" aria-label="New Session">
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+            </button>
+            <button id="btn-stop-all" class="icon-btn icon-btn-danger" type="button" title="Stop All" aria-label="Stop All">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="6" width="12" height="12" rx="2"/></svg>
+            </button>
+          </div>
         </div>
       </header>
 
-      <section id="handoff-drawer" class="settings-drawer hidden" aria-label="Project Handoff">
-        <div class="settings-section-title">Project Handoff Brief (used for fresh chats or model reassignment)</div>
-        <div class="handoff-fields">
-          <label>Goal <input id="ho-goal" type="text" placeholder="Project goal..." /></label>
-          <label>Decisions <textarea id="ho-decisions" rows="2" placeholder="Key decisions made..."></textarea></label>
-          <label>Current Task <textarea id="ho-task" rows="2" placeholder="Active task..."></textarea></label>
-          <label>Open Issues <textarea id="ho-issues" rows="2" placeholder="Blockers or open questions..."></textarea></label>
-          <label>Last Reply <textarea id="ho-last-reply" rows="2" placeholder="Auto-updated from latest reply..."></textarea></label>
+      <section id="handoff-drawer" class="drawer hidden" aria-label="Project Handoff">
+        <div class="drawer-header">
+          <span class="drawer-title">Project Handoff</span>
+          <span class="drawer-subtitle">Shared brief for new chats &amp; reassignments</span>
         </div>
-        <div class="settings-actions">
-          <button id="btn-copy-handoff" class="btn btn-secondary btn-sm" type="button">Copy Brief</button>
-          <button id="btn-send-handoff" class="btn btn-secondary btn-sm" type="button">Load into Composer</button>
-          <button id="btn-save-handoff" class="btn btn-primary btn-sm" type="button">Save Handoff</button>
+        <div class="field-stack">
+          <label class="field">
+            <span>Goal</span>
+            <input id="ho-goal" type="text" placeholder="What are we building?" />
+          </label>
+          <label class="field">
+            <span>Decisions</span>
+            <textarea id="ho-decisions" rows="2" placeholder="Key architectural decisions..."></textarea>
+          </label>
+          <label class="field">
+            <span>Current Task</span>
+            <textarea id="ho-task" rows="2" placeholder="Active task or milestone..."></textarea>
+          </label>
+          <label class="field">
+            <span>Open Issues</span>
+            <textarea id="ho-issues" rows="2" placeholder="Blockers or open questions..."></textarea>
+          </label>
+          <label class="field">
+            <span>Last Reply</span>
+            <textarea id="ho-last-reply" rows="2" placeholder="Auto-updated from latest model reply..."></textarea>
+          </label>
+        </div>
+        <div class="drawer-footer">
+          <button id="btn-copy-handoff" class="btn btn-ghost btn-sm" type="button">Copy Brief</button>
+          <button id="btn-send-handoff" class="btn btn-secondary btn-sm" type="button">Insert in Composer</button>
+          <button id="btn-save-handoff" class="btn btn-primary btn-sm" type="button">Save</button>
         </div>
       </section>
 
-      <section id="settings-drawer" class="settings-drawer hidden" aria-label="Settings">
-        <div class="auto-mode-box">
-          <label class="inline-check">
-            <input id="set-auto-mode" type="checkbox" />
-            <strong>Auto Send Mode (opt-in)</strong> — press Send automatically
+      <section id="settings-drawer" class="drawer hidden" aria-label="Settings">
+        <div class="drawer-header">
+          <span class="drawer-title">Settings</span>
+        </div>
+
+        <div class="setting-card">
+          <label class="switch-row">
+            <div>
+              <div class="switch-label">Auto Send</div>
+              <div class="switch-desc">Press Send automatically on web chat tabs</div>
+            </div>
+            <span class="switch">
+              <input id="set-auto-mode" type="checkbox" />
+              <span class="slider"></span>
+            </span>
           </label>
-          <div id="auto-mode-warning" class="tos-warning hidden">
-            Warning: Auto mode clicks Send automatically on the web chat pages. This may break the sites' Terms of Service and get your accounts limited or banned.
+          <div id="auto-mode-warning" class="callout callout-warn hidden">
+            Auto mode clicks Send automatically. This may break the sites' Terms of Service and get accounts limited or banned.
           </div>
-          <label class="inline-check" style="margin-top: 6px;">
-            <input id="set-grok-fallback" type="checkbox" />
-            Auto-fallback Grok → ChatGPT if Grok fails
+
+          <div class="hairline-sep"></div>
+
+          <label class="switch-row">
+            <div>
+              <div class="switch-label">Grok → ChatGPT Fallback</div>
+              <div class="switch-desc">Automatically reassign Grok steps if Grok fails</div>
+            </div>
+            <span class="switch">
+              <input id="set-grok-fallback" type="checkbox" />
+              <span class="slider"></span>
+            </span>
           </label>
         </div>
 
-        <div class="settings-grid settings-grid-4">
-          <label>
-            Max chars
+        <div class="settings-grid">
+          <label class="field">
+            <span>Max chars</span>
             <input id="set-max-prompt" type="number" min="100" step="500" />
           </label>
-          <label>
-            Stability (s)
+          <label class="field">
+            <span>Stability (s)</span>
             <input id="set-stability-sec" type="number" min="1" max="30" step="0.5" />
           </label>
-          <label>
-            Timeout (s)
+          <label class="field">
+            <span>Timeout (s)</span>
             <input id="set-timeout-sec" type="number" min="15" max="1200" step="15" />
           </label>
-          <label>
-            Tool timeout (s)
+          <label class="field">
+            <span>Tool timeout (s)</span>
             <input id="set-tool-timeout-sec" type="number" min="60" max="1800" step="60" />
           </label>
         </div>
 
-        <div class="settings-section-title">Role Aliases</div>
+        <div class="section-label">Role Aliases</div>
         <div id="aliases-editor" class="aliases-editor"></div>
 
-        <div class="settings-section-title">Available Tools per Site (comma-separated)</div>
+        <div class="section-label">Available Tools per Site</div>
         <div id="tools-editor" class="tools-editor"></div>
 
-        <div class="settings-section-title">
-          <label class="inline-check">
-            <input id="set-preamble-enabled" type="checkbox" />
-            Send session preamble on first message per model
+        <div class="setting-card">
+          <label class="switch-row">
+            <div>
+              <div class="switch-label">Session Preamble</div>
+              <div class="switch-desc">Send brief context once per model per session</div>
+            </div>
+            <span class="switch">
+              <input id="set-preamble-enabled" type="checkbox" />
+              <span class="slider"></span>
+            </span>
           </label>
+          <textarea id="set-preamble-text" class="preamble-textarea" rows="2"></textarea>
         </div>
-        <textarea id="set-preamble-text" class="preamble-textarea" rows="2"></textarea>
-        <div class="settings-actions">
-          <button id="btn-save-settings" class="btn btn-primary btn-sm" type="button">
-            Save Settings
-          </button>
+
+        <div class="drawer-footer">
+          <button id="btn-save-settings" class="btn btn-primary btn-sm" type="button">Save Changes</button>
         </div>
       </section>
 
-      <section id="model-bar" class="model-bar" aria-label="Model tabs"></section>
-
+      <section id="model-bar" class="model-bar" aria-label="Connected models"></section>
       <section id="folder-bar" class="folder-bar" aria-label="Project folder"></section>
-
       <section id="workflow-panel" class="workflow-panel hidden" aria-label="Active workflow"></section>
 
       <main id="chat-stream" class="chat-stream" aria-live="polite"></main>
 
-      <section class="composer">
-        <div id="validation-errors" class="error-box hidden" role="alert"></div>
+      <footer class="composer-shell">
+        <div id="validation-errors" class="callout callout-error hidden" role="alert"></div>
 
         <div class="preset-bar" aria-label="Presets">
-          <button type="button" class="chip-btn" data-preset="/build ">/build</button>
-          <button type="button" class="chip-btn" data-preset="/change ">/change</button>
-          <button type="button" class="chip-btn" data-preset="/audit ">/audit</button>
-          <button type="button" class="chip-btn" data-preset="/brainstorm ">/brainstorm</button>
-          <button type="button" class="chip-btn" data-preset="/flow ">/flow</button>
+          <button type="button" class="preset-chip" data-preset="/build ">/build</button>
+          <button type="button" class="preset-chip" data-preset="/change ">/change</button>
+          <button type="button" class="preset-chip" data-preset="/audit ">/audit</button>
+          <button type="button" class="preset-chip" data-preset="/brainstorm ">/brainstorm</button>
+          <button type="button" class="preset-chip" data-preset="/flow ">/flow</button>
         </div>
 
-        <details id="input-details" class="input-details">
-          <summary>
-            Attach <code>{input}</code>
-            <span id="input-indicator" class="input-indicator"></span>
-          </summary>
-          <div class="input-attach-body">
-            <textarea
-              id="input-text"
-              rows="3"
-              placeholder="Paste text for {input} or load a local text file..."
-            ></textarea>
-            <div class="input-attach-actions">
-              <label class="btn btn-secondary btn-sm file-label">
-                Load File
+        <div id="input-popover" class="input-popover hidden">
+          <div class="popover-header">
+            <span>Attach text as <code>{input}</code></span>
+            <button id="btn-close-input-popover" class="icon-btn icon-btn-xs" type="button" aria-label="Close">
+              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+            </button>
+          </div>
+          <textarea
+            id="input-text"
+            rows="3"
+            placeholder="Paste code, notes, or context referenced via {input}..."
+          ></textarea>
+        </div>
+
+        <div id="composer-card" class="composer-card">
+          <div id="drop-overlay" class="drop-overlay hidden">
+            Drop file to attach as <code>{input}</code>
+          </div>
+
+          <div id="attachment-tray" class="attachment-tray hidden"></div>
+
+          <textarea
+            id="flow-input"
+            class="flow-textarea"
+            rows="3"
+            placeholder="Ask anything, or write a flow (@claude … -> a)"
+          ></textarea>
+
+          <div class="composer-toolbar">
+            <div class="toolbar-left">
+              <label class="icon-btn" title="Attach file as {input} (or drag &amp; drop)" aria-label="Attach file">
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="m21.44 11.05-9.19 9.19a6 6 0 0 1-8.49-8.49l8.57-8.57A4 4 0 1 1 18 8.84l-8.59 8.57a2 2 0 0 1-2.83-2.83l8.49-8.48"/></svg>
                 <input id="input-file" type="file" hidden />
               </label>
-              <button id="btn-clear-input" class="btn btn-ghost btn-sm" type="button">
-                Clear
+
+              <button
+                id="btn-toggle-input-text"
+                class="icon-btn"
+                type="button"
+                title="Paste text for {input}"
+                aria-label="Paste text for {input}"
+              >
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><polyline points="16 18 22 12 16 6"/><polyline points="8 6 2 12 8 18"/></svg>
               </button>
+
+              <select id="default-model-select" class="model-select" title="Default model for normal chat">
+                <option value="chatgpt" selected>ChatGPT</option>
+                <option value="claude">Claude</option>
+                <option value="gemini">Gemini</option>
+                <option value="grok">Grok</option>
+              </select>
             </div>
+
+            <button id="btn-run" class="send-btn" type="button" title="Run (Ctrl/Cmd + Enter)" aria-label="Run">
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><line x1="12" y1="19" x2="12" y2="5"/><polyline points="5 12 12 5 19 12"/></svg>
+            </button>
           </div>
-        </details>
-
-        <textarea
-          id="flow-input"
-          class="flow-textarea"
-          rows="4"
-          placeholder="@claude audit this: {input} -> a&#10;Or type normal chat..."
-        ></textarea>
-
-        <div class="composer-footer">
-          <label class="default-model-label">
-            Default:
-            <select id="default-model-select">
-              <option value="chatgpt" selected>ChatGPT (@create)</option>
-              <option value="claude">Claude (@logic)</option>
-              <option value="gemini">Gemini (@research)</option>
-              <option value="grok">Grok (@roast)</option>
-            </select>
-          </label>
-          <button id="btn-run" class="btn btn-primary" type="button">
-            Run Flow
-          </button>
         </div>
-      </section>
+      </footer>
     </div>
 
     <script type="module" src="./main.ts"></script>
