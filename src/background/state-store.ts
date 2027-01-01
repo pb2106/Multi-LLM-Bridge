@@ -1,7 +1,9 @@
+import { createEmptyHandoff } from '../core/handoff.js';
 import {
   DEFAULT_SCHEDULER_SETTINGS,
   ExecutionState,
   ModelId,
+  ProjectHandoff,
   SchedulerSettings,
 } from '../core/types.js';
 
@@ -9,12 +11,14 @@ const STORAGE_KEYS = {
   STATE: 'bridge_execution_state',
   SETTINGS: 'bridge_settings',
   BOUND_TABS: 'bridge_bound_tabs',
+  HANDOFF: 'bridge_project_handoff',
 } as const;
 
 export interface PersistedHubData {
   state: ExecutionState;
   settings: SchedulerSettings;
   boundTabs: Partial<Record<ModelId, number>>;
+  handoff: ProjectHandoff;
 }
 
 export function createEmptyExecutionState(): ExecutionState {
@@ -24,6 +28,7 @@ export function createEmptyExecutionState(): ExecutionState {
     runId: `run-${now}`,
     steps: [],
     outputs: {},
+    briefedModels: [],
     stopped: false,
     updatedAt: now,
   };
@@ -41,6 +46,7 @@ export class StateStore {
       STORAGE_KEYS.STATE,
       STORAGE_KEYS.SETTINGS,
       STORAGE_KEYS.BOUND_TABS,
+      STORAGE_KEYS.HANDOFF,
     ]);
 
     const settings: SchedulerSettings = {
@@ -55,7 +61,11 @@ export class StateStore {
     const boundTabs: Partial<Record<ModelId, number>> =
       (stored[STORAGE_KEYS.BOUND_TABS] as Partial<Record<ModelId, number>>) ?? {};
 
-    return { state, settings, boundTabs };
+    const handoff: ProjectHandoff =
+      (stored[STORAGE_KEYS.HANDOFF] as ProjectHandoff | undefined) ??
+      createEmptyHandoff();
+
+    return { state, settings, boundTabs, handoff };
   }
 
   public save(data: PersistedHubData): Promise<void> {
@@ -67,6 +77,7 @@ export class StateStore {
           [STORAGE_KEYS.STATE]: snapshot.state,
           [STORAGE_KEYS.SETTINGS]: snapshot.settings,
           [STORAGE_KEYS.BOUND_TABS]: snapshot.boundTabs,
+          [STORAGE_KEYS.HANDOFF]: snapshot.handoff,
         });
       });
     return this.writeQueue;

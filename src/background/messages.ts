@@ -3,6 +3,7 @@ import {
   ExecutionState,
   MediaItem,
   ModelId,
+  ProjectHandoff,
   SchedulerSettings,
 } from '../core/types.js';
 
@@ -45,6 +46,7 @@ export interface TabStatusInfo {
 export interface HubSnapshot {
   state: ExecutionState;
   settings: SchedulerSettings;
+  handoff: ProjectHandoff;
   tabs: Record<ModelId, TabStatusInfo>;
 }
 
@@ -55,11 +57,17 @@ export type PanelRequest =
   | { type: 'PANEL_NEW_SESSION' }
   | { type: 'PANEL_OPEN_MODEL_TAB'; model: ModelId }
   | { type: 'PANEL_UPDATE_SETTINGS'; settings: Partial<SchedulerSettings> }
+  | { type: 'PANEL_UPDATE_HANDOFF'; handoff: Partial<ProjectHandoff> }
   | { type: 'PANEL_RETRY_STEP'; stepId: string }
   | { type: 'PANEL_CHECK_TAB_STEP'; stepId: string }
   | { type: 'PANEL_SKIP_STEP'; stepId: string }
   | { type: 'PANEL_PASTE_MANUAL'; stepId: string; text: string }
-  | { type: 'PANEL_REASSIGN_STEP'; stepId: string; model: ModelId }
+  | {
+      type: 'PANEL_REASSIGN_STEP';
+      stepId: string;
+      model: ModelId;
+      includeHandoff?: boolean;
+    }
   | { type: 'PANEL_CONFIRM_OVER_LIMIT'; stepId: string }
   | { type: 'PANEL_CONFIRM_TOOL'; stepId: string }
   | { type: 'PANEL_CONFIRM_MEDIA'; stepId: string }

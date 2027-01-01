@@ -306,11 +306,18 @@ export class FlowScheduler {
     this.tick();
   }
 
-  public reassignStep(stepId: string, newModel: ModelId): void {
+  public reassignStep(
+    stepId: string,
+    newModel: ModelId,
+    handoffBrief?: string
+  ): void {
     const step = this.getStep(stepId);
     if (!step) return;
     this.cancelStepIfActive(stepId);
     step.model = newModel;
+    if (handoffBrief && handoffBrief.trim()) {
+      step.rawTemplate = `${handoffBrief.trim()}\n\n---\n\n${step.rawTemplate}`;
+    }
     step.status = 'waiting';
     step.paused = false;
     step.pauseReason = undefined;
@@ -444,7 +451,15 @@ export class FlowScheduler {
         this.state.outputs,
         this.state.inputText
       );
-      const taggedPrompt = tagPromptWithStepId(resolved, step.id);
+      const briefed = this.state.briefedModels ?? [];
+      const shouldPrependPreamble =
+        this.settings.sessionPreambleEnabled &&
+        this.settings.sessionPreamble.trim().length > 0 &&
+        !briefed.includes(step.model);
+      const withPreamble = shouldPrependPreamble
+        ? `${this.settings.sessionPreamble.trim()}\n\n${resolved}`
+        : resolved;
+      const taggedPrompt = tagPromptWithStepId(withPreamble, step.id);
       const lengthCheck = checkPromptLength(
         taggedPrompt,
         this.settings.maxPromptLength
@@ -465,14 +480,20 @@ export class FlowScheduler {
       step.resolvedPrompt = resolved;
       step.promptTag = makeStepPromptTag(step.id);
 
-      const p = this.runStep(step, taggedPrompt).finally(() => {
-        this.runningPromises.delete(p);
-      });
+      const p = this.runStep(step, taggedPrompt, shouldPrependPreamble).finally(
+        () => {
+          this.runningPromises.delete(p);
+        }
+      );
       this.runningPromises.add(p);
     }
   }
 
-  private async runStep(step: Step, taggedPrompt: string): Promise<void> {
+  private async runStep(
+    step: Step,
+    taggedPrompt: string,
+    usedPreamble: boolean
+  ): Promise<void> {
     if (this.state.stopped) {
       this.releaseModel(step);
       return;
@@ -495,6 +516,13 @@ export class FlowScheduler {
       this.pauseStepWithError(step, fillRes.error.reason, fillRes.error.message);
       this.tick();
       return;
+    }
+
+    if (usedPreamble) {
+      const briefed = this.state.briefedModels ?? [];
+      if (!briefed.includes(step.model)) {
+        this.state.briefedModels = [...briefed, step.model];
+      }
     }
 
     if (this.settings.sendMode === 'auto') {

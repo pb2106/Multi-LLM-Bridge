@@ -17,6 +17,9 @@
           </div>
         </div>
         <div class="topbar-actions">
+          <button id="btn-handoff" class="btn btn-secondary" title="Project Handoff Brief">
+            Handoff
+          </button>
           <button id="btn-settings" class="btn btn-secondary" title="Settings">
             Settings
           </button>
@@ -28,6 +31,22 @@
           </button>
         </div>
       </header>
+
+      <section id="handoff-drawer" class="settings-drawer hidden" aria-label="Project Handoff">
+        <div class="settings-section-title">Project Handoff Brief (used for fresh chats or model reassignment)</div>
+        <div class="handoff-fields">
+          <label>Goal <input id="ho-goal" type="text" placeholder="Project goal..." /></label>
+          <label>Decisions <textarea id="ho-decisions" rows="2" placeholder="Key decisions made..."></textarea></label>
+          <label>Current Task <textarea id="ho-task" rows="2" placeholder="Active task..."></textarea></label>
+          <label>Open Issues <textarea id="ho-issues" rows="2" placeholder="Blockers or open questions..."></textarea></label>
+          <label>Last Reply <textarea id="ho-last-reply" rows="2" placeholder="Auto-updated from latest reply..."></textarea></label>
+        </div>
+        <div class="settings-actions">
+          <button id="btn-copy-handoff" class="btn btn-secondary btn-sm" type="button">Copy Brief</button>
+          <button id="btn-send-handoff" class="btn btn-secondary btn-sm" type="button">Load into Composer</button>
+          <button id="btn-save-handoff" class="btn btn-primary btn-sm" type="button">Save Handoff</button>
+        </div>
+      </section>
 
       <section id="settings-drawer" class="settings-drawer hidden" aria-label="Settings">
         <div class="settings-grid">
@@ -46,6 +65,13 @@
         </div>
         <div class="settings-section-title">Role Aliases</div>
         <div id="aliases-editor" class="aliases-editor"></div>
+        <div class="settings-section-title">
+          <label class="inline-check">
+            <input id="set-preamble-enabled" type="checkbox" />
+            Send session preamble on first message per model
+          </label>
+        </div>
+        <textarea id="set-preamble-text" class="preamble-textarea" rows="2"></textarea>
         <div class="settings-actions">
           <button id="btn-save-settings" class="btn btn-primary btn-sm" type="button">
             Save Settings
@@ -59,6 +85,12 @@
 
       <section class="composer">
         <div id="validation-errors" class="error-box hidden" role="alert"></div>
+
+        <div class="preset-bar" aria-label="Presets">
+          <button type="button" class="chip-btn" data-preset="/audit ">/audit</button>
+          <button type="button" class="chip-btn" data-preset="/brainstorm ">/brainstorm</button>
+          <button type="button" class="chip-btn" data-preset="/flow ">/flow (plain English)</button>
+        </div>
 
         <details id="input-details" class="input-details">
           <summary>

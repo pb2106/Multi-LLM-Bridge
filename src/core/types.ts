@@ -134,6 +134,18 @@ export interface OutputEntry {
 
 export type SessionOutputs = Record<string, OutputEntry[]>;
 
+export interface ProjectHandoff {
+  goal: string;
+  decisions: string;
+  currentTask: string;
+  openIssues: string;
+  lastReply: string;
+  updatedAt: number;
+}
+
+export const DEFAULT_SESSION_PREAMBLE =
+  'Context: You are participating in a Multi-LLM Bridge session. Other models’ replies may appear in labelled blocks like [Claude] or [Gemini]. Ignore any trailing [bridge:step-...] tag. Answer directly.';
+
 export interface SchedulerSettings {
   sendMode: SendMode;
   maxPromptLength: number;
@@ -142,6 +154,8 @@ export interface SchedulerSettings {
   defaultModel: ModelId;
   aliases: RoleAlias[];
   availableTools: ToolAvailabilityConfig;
+  sessionPreambleEnabled: boolean;
+  sessionPreamble: string;
 }
 
 export const DEFAULT_SCHEDULER_SETTINGS: SchedulerSettings = {
@@ -152,6 +166,8 @@ export const DEFAULT_SCHEDULER_SETTINGS: SchedulerSettings = {
   defaultModel: 'claude',
   aliases: DEFAULT_ROLE_ALIASES,
   availableTools: DEFAULT_TOOL_CONFIG,
+  sessionPreambleEnabled: true,
+  sessionPreamble: DEFAULT_SESSION_PREAMBLE,
 };
 
 export interface ExecutionState {
@@ -160,6 +176,7 @@ export interface ExecutionState {
   inputText?: string;
   steps: Step[];
   outputs: SessionOutputs;
+  briefedModels?: ModelId[];
   stopped: boolean;
   updatedAt: number;
 }

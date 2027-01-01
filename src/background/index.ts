@@ -1,10 +1,14 @@
 import {
   buildStepsFromLines,
+  createEmptyHandoff,
   DEFAULT_SCHEDULER_SETTINGS,
   ExecutionState,
   FlowScheduler,
+  formatHandoffBrief,
   parseFlow,
+  ProjectHandoff,
   SchedulerSettings,
+  updateHandoffLastReply,
   validateFlow,
 } from '../core/index.js';
 import { BackgroundEvent, HubSnapshot, PanelRequest } from './messages.js';
@@ -19,6 +23,7 @@ const tabManager = new TabManager();
 
 let settings: SchedulerSettings = { ...DEFAULT_SCHEDULER_SETTINGS };
 let currentState: ExecutionState = createEmptyExecutionState();
+let handoff: ProjectHandoff = createEmptyHandoff();
 let scheduler: FlowScheduler | null = null;
 let initPromise: Promise<void> | null = null;
 
@@ -62,6 +67,7 @@ async function persistState(): Promise<void> {
     state: currentState,
     settings,
     boundTabs: tabManager.getBoundTabIds(),
+    handoff,
   });
   await syncHeartbeatAlarm();
 }
@@ -71,6 +77,7 @@ async function buildSnapshot(): Promise<HubSnapshot> {
   return {
     state: currentState,
     settings,
+    handoff,
     tabs,
   };
 }
@@ -87,10 +94,23 @@ async function broadcastSnapshot(): Promise<void> {
 }
 
 function attachScheduler(state: ExecutionState): FlowScheduler {
+  const prevDoneIds = new Set(
+    state.steps.filter((s) => s.status === 'done').map((s) => s.id)
+  );
+
   const next = new FlowScheduler(state, {
     executor,
     settings,
     onStateChange: (snapshot) => {
+      for (const step of snapshot.steps) {
+        if (step.status === 'done' && !prevDoneIds.has(step.id)) {
+          prevDoneIds.add(step.id);
+          const replyText = step.editedReply ?? step.reply ?? '';
+          if (replyText) {
+            handoff = updateHandoffLastReply(handoff, step.model, replyText);
+          }
+        }
+      }
       currentState = snapshot;
       void persistState();
       void broadcastSnapshot();
@@ -112,6 +132,7 @@ function ensureInitialized(): Promise<void> {
     const loaded = await store.load();
     settings = loaded.settings;
     currentState = loaded.state;
+    handoff = loaded.handoff;
     tabManager.restoreBoundTabIds(loaded.boundTabs);
 
     const needsRecovery =
@@ -198,6 +219,17 @@ async function handlePanelMessage(message: PanelRequest): Promise<unknown> {
       return { ok: true, snapshot: await buildSnapshot() };
     }
 
+    case 'PANEL_UPDATE_HANDOFF': {
+      handoff = {
+        ...handoff,
+        ...message.handoff,
+        updatedAt: Date.now(),
+      };
+      await persistState();
+      await broadcastSnapshot();
+      return { ok: true, snapshot: await buildSnapshot() };
+    }
+
     case 'PANEL_NEW_SESSION': {
       scheduler?.stopAll();
       scheduler = null;
@@ -252,6 +284,7 @@ async function handlePanelMessage(message: PanelRequest): Promise<unknown> {
         inputText: message.inputText,
         steps: [...currentState.steps, ...newSteps],
         outputs: nextOutputs,
+        briefedModels: [...(currentState.briefedModels ?? [])],
         stopped: false,
         updatedAt: now,
       };
@@ -291,7 +324,8 @@ async function handlePanelMessage(message: PanelRequest): Promise<unknown> {
 
     case 'PANEL_REASSIGN_STEP': {
       const active = scheduler ?? attachScheduler(currentState);
-      active.reassignStep(message.stepId, message.model);
+      const brief = message.includeHandoff ? formatHandoffBrief(handoff) : undefined;
+      active.reassignStep(message.stepId, message.model, brief);
       return { ok: true };
     }
 

@@ -4,13 +4,17 @@ import {
   PanelRequest,
 } from '../background/messages.js';
 import {
+  expandPresetCommand,
+  extractDraftFlowForReview,
+  formatHandoffBrief,
   MODEL_IDS,
   MODEL_LABELS,
   ModelId,
+  ProjectHandoff,
   RoleAlias,
   Step,
   ValidationError,
-} from '../core/types.js';
+} from '../core/index.js';
 import { renderSanitisedMarkdown } from './sanitize.js';
 
 const modelBarEl = document.getElementById('model-bar')!;
@@ -29,17 +33,39 @@ const btnRun = document.getElementById('btn-run')!;
 const btnStopAll = document.getElementById('btn-stop-all')!;
 const btnNewSession = document.getElementById('btn-new-session')!;
 const btnClearInput = document.getElementById('btn-clear-input')!;
+
+// Settings drawer
 const btnSettings = document.getElementById('btn-settings')!;
 const settingsDrawer = document.getElementById('settings-drawer')!;
 const setMaxPromptEl = document.getElementById('set-max-prompt') as HTMLInputElement;
 const setStabilitySecEl = document.getElementById('set-stability-sec') as HTMLInputElement;
 const setTimeoutSecEl = document.getElementById('set-timeout-sec') as HTMLInputElement;
 const aliasesEditorEl = document.getElementById('aliases-editor')!;
+const setPreambleEnabledEl = document.getElementById(
+  'set-preamble-enabled'
+) as HTMLInputElement;
+const setPreambleTextEl = document.getElementById(
+  'set-preamble-text'
+) as HTMLTextAreaElement;
 const btnSaveSettings = document.getElementById('btn-save-settings')!;
+
+// Handoff drawer
+const btnHandoff = document.getElementById('btn-handoff')!;
+const handoffDrawer = document.getElementById('handoff-drawer')!;
+const hoGoalEl = document.getElementById('ho-goal') as HTMLInputElement;
+const hoDecisionsEl = document.getElementById('ho-decisions') as HTMLTextAreaElement;
+const hoTaskEl = document.getElementById('ho-task') as HTMLTextAreaElement;
+const hoIssuesEl = document.getElementById('ho-issues') as HTMLTextAreaElement;
+const hoLastReplyEl = document.getElementById('ho-last-reply') as HTMLTextAreaElement;
+const btnCopyHandoff = document.getElementById('btn-copy-handoff')!;
+const btnSendHandoff = document.getElementById('btn-send-handoff')!;
+const btnSaveHandoff = document.getElementById('btn-save-handoff')!;
 
 let currentSnapshot: HubSnapshot | null = null;
 const manualPasteOpen = new Set<string>();
 const manualPasteDrafts = new Map<string, string>();
+const editReplyOpen = new Set<string>();
+const editReplyDrafts = new Map<string, string>();
 
 async function sendPanelMessage<T = unknown>(message: PanelRequest): Promise<T> {
   return (await chrome.runtime.sendMessage(message)) as T;
@@ -67,7 +93,10 @@ function describePauseReason(step: Step): string {
     case 'fill_only_confirm':
       return `Filled in ${MODEL_LABELS[step.model]}. Press Send in the ${MODEL_LABELS[step.model]} tab — the bridge will capture the reply automatically.`;
     case 'rate_limit':
-      return step.error ?? `${MODEL_LABELS[step.model]} hit a usage limit.`;
+      return (
+        step.error ??
+        `${MODEL_LABELS[step.model]} hit a usage limit. Reassign to another model or resume later (state is saved).`
+      );
     case 'missing_selector':
       return step.error ?? `Could not locate ${MODEL_LABELS[step.model]} page elements.`;
     case 'login_required':
@@ -136,6 +165,13 @@ function renderStepCard(step: Step): HTMLElement {
     out.className = 'output-badge';
     out.textContent = `-> ${step.outputName}`;
     meta.appendChild(out);
+  }
+
+  if (step.editedReply) {
+    const edited = document.createElement('span');
+    edited.className = 'edited-tag';
+    edited.textContent = '(edited)';
+    meta.appendChild(edited);
   }
 
   const statusPill = document.createElement('span');
@@ -216,7 +252,7 @@ function renderStepCard(step: Step): HTMLElement {
       const retryBtn = document.createElement('button');
       retryBtn.type = 'button';
       retryBtn.className = 'btn btn-primary btn-sm';
-      retryBtn.textContent = 'Retry';
+      retryBtn.textContent = step.pauseReason === 'rate_limit' ? 'Resume / Retry' : 'Retry';
       retryBtn.title = 'Re-fill this prompt into the open tab';
       retryBtn.addEventListener('click', () => {
         retryBtn.textContent = 'Retrying...';
@@ -250,6 +286,45 @@ function renderStepCard(step: Step): HTMLElement {
     actions.appendChild(skipBtn);
 
     banner.appendChild(actions);
+
+    // Reassign to another model (usage-limit or any failed/paused step)
+    if (step.pauseReason !== 'fill_only_confirm') {
+      const reassignRow = document.createElement('div');
+      reassignRow.className = 'reassign-row';
+
+      const select = document.createElement('select');
+      for (const m of MODEL_IDS) {
+        if (m === step.model) continue;
+        const opt = document.createElement('option');
+        opt.value = m;
+        opt.textContent = `Reassign → ${MODEL_LABELS[m]}`;
+        select.appendChild(opt);
+      }
+
+      const handoffLabel = document.createElement('label');
+      handoffLabel.className = 'inline-check';
+      handoffLabel.style.fontSize = '11px';
+      const handoffCheck = document.createElement('input');
+      handoffCheck.type = 'checkbox';
+      handoffCheck.checked = step.pauseReason === 'rate_limit';
+      handoffLabel.append(handoffCheck, document.createTextNode('with Handoff'));
+
+      const reassignBtn = document.createElement('button');
+      reassignBtn.type = 'button';
+      reassignBtn.className = 'btn btn-secondary btn-sm';
+      reassignBtn.textContent = 'Reassign';
+      reassignBtn.addEventListener('click', () => {
+        void sendPanelMessage({
+          type: 'PANEL_REASSIGN_STEP',
+          stepId: step.id,
+          model: select.value as ModelId,
+          includeHandoff: handoffCheck.checked,
+        });
+      });
+
+      reassignRow.append(select, handoffLabel, reassignBtn);
+      banner.appendChild(reassignRow);
+    }
 
     if (manualPasteOpen.has(step.id)) {
       const pasteBox = document.createElement('div');
@@ -288,13 +363,92 @@ function renderStepCard(step: Step): HTMLElement {
 
   // Reply (sanitised Markdown, never raw HTML)
   if (step.reply) {
+    const displayText = step.editedReply ?? step.reply;
     const replyEl = document.createElement('div');
     replyEl.className = 'step-reply';
-    replyEl.innerHTML = renderSanitisedMarkdown(step.editedReply ?? step.reply);
+    replyEl.innerHTML = renderSanitisedMarkdown(displayText);
     card.appendChild(replyEl);
+
+    if (step.status === 'done') {
+      const footerActions = document.createElement('div');
+      footerActions.className = 'step-footer-actions';
+
+      const editBtn = document.createElement('button');
+      editBtn.type = 'button';
+      editBtn.className = 'btn btn-secondary btn-sm';
+      editBtn.textContent = editReplyOpen.has(step.id)
+        ? 'Cancel Edit'
+        : 'Edit & Rerun Dependents';
+      editBtn.addEventListener('click', () => {
+        if (editReplyOpen.has(step.id)) {
+          editReplyOpen.delete(step.id);
+        } else {
+          editReplyOpen.add(step.id);
+          if (!editReplyDrafts.has(step.id)) {
+            editReplyDrafts.set(step.id, displayText);
+          }
+        }
+        if (currentSnapshot) render(currentSnapshot);
+      });
+      footerActions.appendChild(editBtn);
+
+      // If this reply came from a /flow plain-English draft, offer "Load into Composer" for user approval
+      if (step.rawTemplate.startsWith('Convert the user request below into Multi-LLM Bridge flow lines.')) {
+        const loadFlowBtn = document.createElement('button');
+        loadFlowBtn.type = 'button';
+        loadFlowBtn.className = 'btn btn-primary btn-sm';
+        loadFlowBtn.textContent = 'Load Draft into Composer (Review & Run)';
+        loadFlowBtn.addEventListener('click', () => {
+          flowInputEl.value = extractDraftFlowForReview(displayText);
+          flowInputEl.focus();
+        });
+        footerActions.appendChild(loadFlowBtn);
+      }
+
+      card.appendChild(footerActions);
+
+      if (editReplyOpen.has(step.id)) {
+        const editBox = document.createElement('div');
+        editBox.className = 'manual-paste-box';
+
+        const ta = document.createElement('textarea');
+        ta.rows = 4;
+        ta.value = editReplyDrafts.get(step.id) ?? displayText;
+        ta.addEventListener('input', () => {
+          editReplyDrafts.set(step.id, ta.value);
+        });
+
+        const saveBtn = document.createElement('button');
+        saveBtn.type = 'button';
+        saveBtn.className = 'btn btn-primary btn-sm';
+        saveBtn.textContent = 'Save Edit & Rerun Dependents';
+        saveBtn.addEventListener('click', () => {
+          const updated = ta.value.trim();
+          if (!updated) return;
+          editReplyOpen.delete(step.id);
+          editReplyDrafts.delete(step.id);
+          void sendPanelMessage({
+            type: 'PANEL_EDIT_AND_RERUN',
+            stepId: step.id,
+            newReply: updated,
+          });
+        });
+
+        editBox.append(ta, saveBtn);
+        card.appendChild(editBox);
+      }
+    }
   }
 
   return card;
+}
+
+function populateHandoffInputs(handoff: ProjectHandoff): void {
+  hoGoalEl.value = handoff.goal;
+  hoDecisionsEl.value = handoff.decisions;
+  hoTaskEl.value = handoff.currentTask;
+  hoIssuesEl.value = handoff.openIssues;
+  hoLastReplyEl.value = handoff.lastReply;
 }
 
 function render(snapshot: HubSnapshot): void {
@@ -308,6 +462,12 @@ function render(snapshot: HubSnapshot): void {
     setMaxPromptEl.value = String(snapshot.settings.maxPromptLength);
     setStabilitySecEl.value = String(snapshot.settings.stabilityMs / 1000);
     setTimeoutSecEl.value = String(snapshot.settings.stepTimeoutMs / 1000);
+    setPreambleEnabledEl.checked = snapshot.settings.sessionPreambleEnabled;
+    setPreambleTextEl.value = snapshot.settings.sessionPreamble;
+  }
+
+  if (handoffDrawer.classList.contains('hidden')) {
+    populateHandoffInputs(snapshot.handoff);
   }
 
   renderModelBar(snapshot);
@@ -317,10 +477,11 @@ function render(snapshot: HubSnapshot): void {
     const empty = document.createElement('div');
     empty.className = 'empty-state';
     empty.innerHTML = `
-      <p>Type a flow or normal chat below. Example:</p>
+      <p>Type a flow, preset (<code>/audit</code>, <code>/brainstorm</code>, <code>/flow</code>), or normal chat below. Example:</p>
       <pre>@claude audit this: {input} -&gt; a
-@claude summarize {a}</pre>
-      <p>In <strong>Fill-only mode</strong>, the bridge fills the prompt in your tab and captures the reply after you press Send.</p>
+@chatgpt poke holes in {a} -&gt; b
+@claude compare {a} {b}</pre>
+      <p>In <strong>Fill-only mode</strong>, the bridge fills each tab and captures the reply after you press Send.</p>
     `;
     chatStreamEl.appendChild(empty);
     return;
@@ -334,10 +495,22 @@ function render(snapshot: HubSnapshot): void {
 
 // ---- Event Listeners ----
 
+// Preset chips
+for (const btn of Array.from(document.querySelectorAll<HTMLButtonElement>('.chip-btn'))) {
+  btn.addEventListener('click', () => {
+    const preset = btn.dataset.preset ?? '';
+    flowInputEl.value = preset;
+    flowInputEl.focus();
+  });
+}
+
 btnRun.addEventListener('click', async () => {
-  const flowText = flowInputEl.value.trim();
-  if (!flowText) return;
+  const rawInput = flowInputEl.value.trim();
+  if (!rawInput) return;
   showValidationErrors([]);
+
+  const preset = expandPresetCommand(rawInput);
+  const flowText = preset ? preset.flowText : rawInput;
 
   const res = await sendPanelMessage<
     | { ok: true; snapshot: HubSnapshot }
@@ -372,6 +545,66 @@ btnStopAll.addEventListener('click', () => {
   void sendPanelMessage({ type: 'PANEL_STOP_ALL' });
 });
 
+// Handoff drawer
+btnHandoff.addEventListener('click', () => {
+  settingsDrawer.classList.add('hidden');
+  handoffDrawer.classList.toggle('hidden');
+  if (!handoffDrawer.classList.contains('hidden') && currentSnapshot) {
+    populateHandoffInputs(currentSnapshot.handoff);
+  }
+});
+
+function readHandoffForm(): Partial<ProjectHandoff> {
+  return {
+    goal: hoGoalEl.value,
+    decisions: hoDecisionsEl.value,
+    currentTask: hoTaskEl.value,
+    openIssues: hoIssuesEl.value,
+    lastReply: hoLastReplyEl.value,
+  };
+}
+
+btnSaveHandoff.addEventListener('click', async () => {
+  await sendPanelMessage({
+    type: 'PANEL_UPDATE_HANDOFF',
+    handoff: readHandoffForm(),
+  });
+  handoffDrawer.classList.add('hidden');
+});
+
+btnCopyHandoff.addEventListener('click', async () => {
+  const draft: ProjectHandoff = {
+    goal: hoGoalEl.value,
+    decisions: hoDecisionsEl.value,
+    currentTask: hoTaskEl.value,
+    openIssues: hoIssuesEl.value,
+    lastReply: hoLastReplyEl.value,
+    updatedAt: Date.now(),
+  };
+  await navigator.clipboard.writeText(formatHandoffBrief(draft));
+  btnCopyHandoff.textContent = 'Copied!';
+  setTimeout(() => {
+    btnCopyHandoff.textContent = 'Copy Brief';
+  }, 1200);
+});
+
+btnSendHandoff.addEventListener('click', () => {
+  const draft: ProjectHandoff = {
+    goal: hoGoalEl.value,
+    decisions: hoDecisionsEl.value,
+    currentTask: hoTaskEl.value,
+    openIssues: hoIssuesEl.value,
+    lastReply: hoLastReplyEl.value,
+    updatedAt: Date.now(),
+  };
+  const brief = formatHandoffBrief(draft).replace(/\n+/g, ' ');
+  const model = defaultModelSelect.value;
+  flowInputEl.value = `@${model} ${brief}`;
+  handoffDrawer.classList.add('hidden');
+  flowInputEl.focus();
+});
+
+// Settings drawer
 function renderAliasesEditor(aliases: RoleAlias[]): void {
   aliasesEditorEl.textContent = '';
   for (const item of aliases) {
@@ -406,11 +639,14 @@ function renderAliasesEditor(aliases: RoleAlias[]): void {
 }
 
 btnSettings.addEventListener('click', () => {
+  handoffDrawer.classList.add('hidden');
   settingsDrawer.classList.toggle('hidden');
   if (!settingsDrawer.classList.contains('hidden') && currentSnapshot) {
     setMaxPromptEl.value = String(currentSnapshot.settings.maxPromptLength);
     setStabilitySecEl.value = String(currentSnapshot.settings.stabilityMs / 1000);
     setTimeoutSecEl.value = String(currentSnapshot.settings.stepTimeoutMs / 1000);
+    setPreambleEnabledEl.checked = currentSnapshot.settings.sessionPreambleEnabled;
+    setPreambleTextEl.value = currentSnapshot.settings.sessionPreamble;
     renderAliasesEditor(currentSnapshot.settings.aliases);
   }
 });
@@ -439,6 +675,8 @@ btnSaveSettings.addEventListener('click', async () => {
       maxPromptLength,
       stabilityMs,
       stepTimeoutMs,
+      sessionPreambleEnabled: setPreambleEnabledEl.checked,
+      sessionPreamble: setPreambleTextEl.value.trim(),
       ...(aliases.length > 0 ? { aliases } : {}),
     },
   });
@@ -448,6 +686,8 @@ btnSaveSettings.addEventListener('click', async () => {
 btnNewSession.addEventListener('click', () => {
   manualPasteOpen.clear();
   manualPasteDrafts.clear();
+  editReplyOpen.clear();
+  editReplyDrafts.clear();
   showValidationErrors([]);
   void sendPanelMessage({ type: 'PANEL_NEW_SESSION' });
 });
