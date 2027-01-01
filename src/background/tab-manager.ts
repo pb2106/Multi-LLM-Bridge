@@ -24,8 +24,11 @@ export const MODEL_SITE_URLS: Record<ModelId, { home: string; match: string; scr
   },
 };
 
+const BRIDGE_GROUP_TITLE = 'Bridge';
+
 export class TabManager {
   private readonly boundTabs = new Map<ModelId, number>();
+  private readonly groupLockByWindow = new Map<number, Promise<void>>();
 
   public getBoundTabIds(): Partial<Record<ModelId, number>> {
     const out: Partial<Record<ModelId, number>> = {};
@@ -47,6 +50,139 @@ export class TabManager {
 
   public clearSessionTabs(): void {
     this.boundTabs.clear();
+  }
+
+  private withWindowGroupLock<T>(windowId: number, fn: () => Promise<T>): Promise<T> {
+    const prev = this.groupLockByWindow.get(windowId) ?? Promise.resolve();
+    let release!: () => void;
+    const next = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    this.groupLockByWindow.set(windowId, prev.then(() => next));
+
+    return prev
+      .then(fn)
+      .finally(() => {
+        release();
+      });
+  }
+
+  /**
+   * Ensures `tabId` belongs to the single "Bridge" tab group in `windowId`.
+   * If `collapse` is true, collapses the group unless the window's active tab
+   * is currently inside the group.
+   */
+  public async ensureInBridgeGroup(
+    tabId: number,
+    windowId: number,
+    collapse: boolean
+  ): Promise<void> {
+    if (!chrome.tabGroups) return;
+
+    await this.withWindowGroupLock(windowId, async () => {
+      try {
+        const tab = await chrome.tabs.get(tabId);
+        const existingGroups = await chrome.tabGroups.query({
+          windowId,
+          title: BRIDGE_GROUP_TITLE,
+        });
+        let groupId = existingGroups[0]?.id;
+
+        if (groupId !== undefined) {
+          if (tab.groupId !== groupId) {
+            await chrome.tabs.group({ groupId, tabIds: [tabId] });
+          }
+        } else {
+          groupId = await chrome.tabs.group({
+            createProperties: { windowId },
+            tabIds: [tabId],
+          });
+          await chrome.tabGroups.update(groupId, {
+            title: BRIDGE_GROUP_TITLE,
+            color: 'grey',
+          });
+        }
+
+        if (collapse) {
+          const [activeTab] = await chrome.tabs.query({ windowId, active: true });
+          const activeInsideGroup = activeTab?.groupId === groupId;
+          if (!activeInsideGroup) {
+            await chrome.tabGroups.update(groupId, { collapsed: true });
+          }
+        } else {
+          await chrome.tabGroups.update(groupId, { collapsed: false });
+        }
+      } catch {
+        // Ignore if tab/window closed mid-operation or browser lacks tabGroups support
+      }
+    });
+  }
+
+  /**
+   * Collapses the "Bridge" tab group in `windowId` if the user's active tab is
+   * outside that group.
+   */
+  public async collapseBridgeGroup(windowId: number): Promise<void> {
+    if (!chrome.tabGroups) return;
+
+    await this.withWindowGroupLock(windowId, async () => {
+      try {
+        const groups = await chrome.tabGroups.query({
+          windowId,
+          title: BRIDGE_GROUP_TITLE,
+        });
+        const groupId = groups[0]?.id;
+        if (groupId === undefined) return;
+
+        const [activeTab] = await chrome.tabs.query({ windowId, active: true });
+        if (activeTab?.groupId !== groupId) {
+          await chrome.tabGroups.update(groupId, { collapsed: true });
+        }
+      } catch {
+        // Ignore transient tabGroup errors
+      }
+    });
+  }
+
+  private async waitForTabLoad(tabId: number, timeoutMs = 15_000): Promise<void> {
+    try {
+      const current = await chrome.tabs.get(tabId);
+      if (current.status === 'complete') {
+        await new Promise((r) => setTimeout(r, 600));
+        return;
+      }
+    } catch {
+      return;
+    }
+
+    await new Promise<void>((resolve) => {
+      let settled = false;
+      const finish = (): void => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        chrome.tabs.onUpdated.removeListener(onUpdated);
+        chrome.tabs.onRemoved.removeListener(onRemoved);
+        resolve();
+      };
+
+      const onUpdated = (
+        updatedId: number,
+        changeInfo: chrome.tabs.TabChangeInfo
+      ): void => {
+        if (updatedId === tabId && changeInfo.status === 'complete') {
+          setTimeout(finish, 600);
+        }
+      };
+
+      const onRemoved = (removedId: number): void => {
+        if (removedId === tabId) finish();
+      };
+
+      const timer = setTimeout(finish, timeoutMs);
+      chrome.tabs.onUpdated.addListener(onUpdated);
+      chrome.tabs.onRemoved.addListener(onRemoved);
+    });
   }
 
   public async findOrBindTab(model: ModelId): Promise<chrome.tabs.Tab | null> {
@@ -85,13 +221,45 @@ export class TabManager {
     return null;
   }
 
+  /**
+   * Opens the model's site in a background tab inside the collapsed "Bridge"
+   * tab group and waits for it to finish loading.
+   */
+  public async ensureBackgroundTab(model: ModelId): Promise<chrome.tabs.Tab | null> {
+    const existing = await this.findOrBindTab(model);
+    if (existing && existing.id !== undefined) {
+      if (existing.windowId !== undefined && !existing.active) {
+        await this.ensureInBridgeGroup(existing.id, existing.windowId, true);
+      }
+      return existing;
+    }
+
+    const created = await chrome.tabs.create({
+      url: MODEL_SITE_URLS[model].home,
+      active: false,
+    });
+    if (created.id === undefined) return null;
+
+    this.boundTabs.set(model, created.id);
+    if (created.windowId !== undefined) {
+      await this.ensureInBridgeGroup(created.id, created.windowId, true);
+    }
+    await this.waitForTabLoad(created.id);
+    try {
+      return await chrome.tabs.get(created.id);
+    } catch {
+      return null;
+    }
+  }
+
   public async openOrFocusTab(model: ModelId): Promise<chrome.tabs.Tab> {
     const existing = await this.findOrBindTab(model);
     if (existing && existing.id !== undefined) {
-      await chrome.tabs.update(existing.id, { active: true });
       if (existing.windowId !== undefined) {
+        await this.ensureInBridgeGroup(existing.id, existing.windowId, false);
         await chrome.windows.update(existing.windowId, { focused: true });
       }
+      await chrome.tabs.update(existing.id, { active: true });
       return existing;
     }
 
@@ -101,6 +269,9 @@ export class TabManager {
     });
     if (created.id !== undefined) {
       this.boundTabs.set(model, created.id);
+      if (created.windowId !== undefined) {
+        await this.ensureInBridgeGroup(created.id, created.windowId, false);
+      }
     }
     return created;
   }
@@ -120,14 +291,20 @@ export class TabManager {
   }
 
   /**
-   * Sends a message to the model's bound tab. If the tab was open before the
-   * extension loaded, injects the site's content script once and retries.
+   * Sends a message to the model's bound tab. If `autoOpen` is true and no tab
+   * is open yet, silently opens it in the background inside the collapsed
+   * "Bridge" tab group. If the tab was open before the extension loaded,
+   * injects the site's content script once and retries.
    */
   public async sendToModelTab<TResponse>(
     model: ModelId,
-    message: ContentRequest
+    message: ContentRequest,
+    options?: { autoOpen?: boolean }
   ): Promise<{ ok: true; data: TResponse; tabId: number } | { ok: false; error: string }> {
-    const tab = await this.findOrBindTab(model);
+    const tab = options?.autoOpen
+      ? await this.ensureBackgroundTab(model)
+      : await this.findOrBindTab(model);
+
     if (!tab || tab.id === undefined) {
       return {
         ok: false,

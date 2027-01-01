@@ -27,6 +27,7 @@
     "sidePanel",
     "storage",
     "tabs",
+    "tabGroups",
     "scripting",
     "alarms"
   ],
