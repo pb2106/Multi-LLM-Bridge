@@ -33,7 +33,22 @@ npm run build    # Type-check + bundle extension into dist/
 
 ---
 
-## Flow Syntax
+## 1-Click Orchestration Modes (No Syntax Required)
+
+Pick a mode right above the input box, type plain English, and press **Enter** (`Shift+Enter` for a new line):
+
+| Mode | What Happens Automatically |
+|---|---|
+| **Chat** | Normal single-model chat routed to your selected default model (`ChatGPT` by default). |
+| **Council** *(default)* | Sends your question to **Claude, ChatGPT & Gemini** in parallel → **Claude** resolves contradictions and merges one clean final answer. |
+| **Team** | **Claude** divides your goal into sub-tasks → editable **Work Split** card with 1-click **Approve & Run Team** → parallel execution → **1-round Team Discussion** (teammates critique each other) → **Claude** synthesizes one final Markdown answer. |
+| **Build** | Multi-model blind proposals → peer ranking → pick winner → **Claude** drafts & finalizes a copy-paste **Antigravity prompt**. |
+
+---
+
+## Custom Flow Syntax & Slash Commands
+
+Typing explicit `@model` tags, `-> name` / `{name}`, or slash commands works anytime in any mode:
 
 ```text
 @logic audit this: {input} -> a
@@ -47,21 +62,18 @@ npm run build    # Type-check + bundle extension into dist/
 - `-> name` saves the reply; `{name}` inserts it downstream (if multiple models wrote `name`, all are included and labelled by model).
 - `{input}` inserts text or file content attached via the paperclip button, drag-and-drop onto the composer, or the `{input}` text popover.
 - Independent lines run in parallel; each site has its own serial queue so no tab ever has two prompts in flight.
-- A line with no `@` tags, references, or `->` is normal chat routed to your selected default model (`ChatGPT` by default).
 - Click **`?`** in the top bar anytime to open the built-in **Commands, Aliases & Syntax Guide** with one-click **Insert** buttons.
 
-### Presets & Workflows
+### Slash Commands
 - `/audit <subject>` — 4 parallel critiques (bugs, facts, alternatives, production failure roast) merged by Claude into a prioritized action list.
 - `/brainstorm <topic>` — ChatGPT ideas + Gemini facts → Grok roast → Claude synthesis of top options.
 - `/flow <plain english>` — Asks `@logic` to draft flow lines and shows a **Load Draft into Composer (Review & Run)** button for your approval.
-- `/build <request>` — Multi-model coding workflow: independent proposals → anonymized blind peer ranking → your tie-break/winner choice → **Claude** drafts → single-pass review (max 3 fixes or `LGTM`) → **Claude** finalizes a clean, self-contained **Antigravity prompt** with one-click **Copy Prompt for Antigravity** (and optional `.md` download).
+- `/build <request>` — Same as **Build** mode: blind proposals → peer ranking → **Claude** generates a clean **Antigravity prompt** with one-click **Copy Prompt for Antigravity** (and optional `.md` download).
 - `/change <request>` — Uses your last finalized Antigravity prompt (plus any attached `{input}` context) → **Claude** + 1 reviewer draft and finalize a delta-only follow-up prompt for Antigravity.
 
-### Native Tools & Media
-- Syntax: `@chatgpt:image draw a bridge -> img`, `@gemini:video ... -> vid`.
-- Configure available tools per site in **Settings** (unavailable tools are rejected before running).
-- v1 pauses the step so you toggle the tool in the tab and click **Confirm** (connectors and publish/send/delete prompts are always confirmed by you in the tab).
-- Generated images display an inline thumbnail preview (in-memory only; never stored in `chrome.storage.local`) alongside **Open in tab** to view or download full-res files. Downstream steps referencing media pause until you download and attach the file manually.
+### Rich Markdown Rendering & Media
+- **DOM → GitHub-Flavored Markdown**: All 4 adapters convert rendered reply DOM into clean Markdown (headings, nested lists, GFM tables, fenced code blocks, bold/italic, quotes, links) and render it via DOMPurify-sanitised `marked`.
+- **Native Tools & Media**: Syntax `@chatgpt:image draw a bridge -> img`, `@gemini:video ... -> vid`. Configure available tools per site in **Settings**. Generated images display an inline thumbnail preview (in-memory only; never stored in `chrome.storage.local`) alongside **Open in tab** to view or download full-res files.
 
 ### Send Modes, View Modes & Tab Management
 - **Auto mode (default)**: Fills the prompt box and clicks Send automatically. Includes an explicit warning in Settings that automated clicking may violate the sites' Terms of Service and get accounts limited or banned.
