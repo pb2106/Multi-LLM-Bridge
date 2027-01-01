@@ -53,8 +53,12 @@ export function isVisible(el: Element | null): boolean {
   if (!el) return false;
   if (el instanceof HTMLElement) {
     if (el.hidden) return false;
+    if (el.closest('[hidden], [inert], [aria-hidden="true"]')) return false;
     const style = window.getComputedStyle(el);
     if (style.display === 'none' || style.visibility === 'hidden') {
+      return false;
+    }
+    if (el.offsetParent === null && style.position !== 'fixed') {
       return false;
     }
     if (document.visibilityState === 'hidden') {
