@@ -60,10 +60,28 @@ export class ChromeStepExecutor implements StepExecutor {
     step: Step,
     taggedPrompt: string
   ): Promise<{ ok: true } | { ok: false; error: AdapterErrorResult }> {
-    const res = await this.tabManager.sendToModelTab<
+    let res = await this.tabManager.sendToModelTab<
       | { ok: true; assistantCountBefore: number }
       | { ok: false; error: AdapterErrorResult }
     >(model, { type: 'CONTENT_FILL', text: taggedPrompt });
+
+    // Some SPAs (e.g. Grok) unmount or hide their composer while in a background tab.
+    // If missing_selector occurs, activate the tab once, wait briefly, and retry.
+    if (res.ok && !res.data.ok && res.data.error.reason === 'missing_selector') {
+      try {
+        const tab = await chrome.tabs.get(res.tabId);
+        if (!tab.active) {
+          await chrome.tabs.update(res.tabId, { active: true });
+          await new Promise((r) => setTimeout(r, 450));
+          res = await this.tabManager.sendToModelTab<
+            | { ok: true; assistantCountBefore: number }
+            | { ok: false; error: AdapterErrorResult }
+          >(model, { type: 'CONTENT_FILL', text: taggedPrompt });
+        }
+      } catch {
+        // Ignore tab activation failure and return original error
+      }
+    }
 
     if (!res.ok) {
       return {
